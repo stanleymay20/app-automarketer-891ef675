@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
   let appCtx: any = null;
   const appId = body.app_id || prospect.app_id;
   if (appId) {
-    const { data: app, error: appErr } = await admin.from("apps").select("id,name,description,landing_headline,category").eq("id", appId).eq("user_id",auth.id).maybeSingle();
+    const { data: app, error: appErr } = await admin.from("apps").select("id,name,description,landing_headline,offering_type").eq("id", appId).eq("user_id",auth.id).maybeSingle();
     if (appErr || !app) return errorResponse("Offering not found",404);
     appCtx = app;
   }
@@ -111,8 +111,8 @@ Deno.serve(async (req) => {
   value_reasoning: ${safeStr(prospect.value_reasoning, 600)}
   icp_fit: ${safeStr(prospect.icp_fit_reasoning, 400)}
   buying_signal: ${safeStr(prospect.buying_signal_reasoning, 400)}
-  evidence (icp): ${(prospect.icp_fit_evidence ?? []).slice(0,4).join(" | ")}
-  evidence (signals): ${(prospect.buying_signal_evidence ?? []).slice(0,4).join(" | ")}
+  evidence (icp): ${(Array.isArray(prospect.icp_fit_evidence)?prospect.icp_fit_evidence:[]).slice(0,4).join(" | ")}
+  evidence (signals): ${(Array.isArray(prospect.buying_signal_evidence)?prospect.buying_signal_evidence:[]).slice(0,4).join(" | ")}
 
 Offering: ${appCtx ? `${appCtx.name} — ${appCtx.landing_headline ?? appCtx.description ?? ""}` : "—"}
 
@@ -165,14 +165,15 @@ ${JSON.stringify(schemaHint, null, 2)}`;
   // Coerce and clamp
   const title = safeStr(aiJson.proposal_title, 120) || safeStr(body.proposal_title, 120) ||
     `Proposal for ${prospect.company_name ?? prospect.name ?? "prospect"}`;
-  const currency = (typeof aiJson.currency === "string" && aiJson.currency.length <= 6)
-    ? aiJson.currency.toUpperCase() : (prospect.value_currency || "EUR");
+  const recordedCurrency=String(prospect.value_currency??"").toUpperCase();
+  const currency=/^[A-Z]{3}$/.test(recordedCurrency)?recordedCurrency:"EUR";
   // AI pricing is never a recorded commercial commitment. Human enters the actual amount in the editor.
   const proposal_value = null;
   const suggested_price = proposalAmount(aiJson.proposal_value);
-  const confidence = Math.max(0, Math.min(100, Math.round(Number(aiJson.confidence ?? 50))));
+  const rawConfidence=Number(aiJson.confidence);
+  const confidence=Number.isFinite(rawConfidence)?Math.max(0,Math.min(100,Math.round(rawConfidence))):null;
   const deliverables = Array.isArray(aiJson.deliverables) ? aiJson.deliverables.slice(0, 10).map((d: any) => safeStr(d, 200)) : [];
-  const pricing_options = [];
+  const pricing_options: Array<Record<string, unknown>> = [];
 
   const insertRow = {
     user_id: auth.id,

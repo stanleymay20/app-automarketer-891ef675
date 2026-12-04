@@ -5,7 +5,7 @@ import {
   handlePreflight,
   requireUser,
   adminClient,
-  checkRateLimit,
+  checkSalesRateLimit,
   errorResponse,
   jsonResponse,
   safeJson,
@@ -37,7 +37,7 @@ async function callStep(step: Step, prospectId: string, authHeader: string): Pro
     const text = await r.text();
     let data: any = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text.slice(0, 500) }; }
-    if (!r.ok) {
+    if (!r.ok || data?.error || data?.ok === false) {
       return { step, ok: false, status: r.status, error: data?.error || `HTTP ${r.status}`, data };
     }
     return { step, ok: true, status: r.status, data };
@@ -175,7 +175,7 @@ Deno.serve(async (req) => {
   const auth = await requireUser(req);
   if (auth instanceof Response) return auth;
 
-  const rl = await checkRateLimit(auth.id, "process-prospect-pipeline", 10, 60);
+  const rl = await checkSalesRateLimit(auth.id, "process-prospect-pipeline", 10, 60);
   if (rl) return rl;
 
   const body = await safeJson<{
@@ -216,7 +216,7 @@ Deno.serve(async (req) => {
     if (reviewOnly) return errorResponse("review_only requires a single prospect", 400);
     let q = admin
       .from("prospects")
-      .select("id,enriched_at,opportunity_score,expected_value,autopilot_state,discovered_at,created_at")
+      .select("id,enriched_at,opportunity_score,expected_value,autopilot_state,created_at")
       .eq("user_id", auth.id)
       .or("enriched_at.is.null,opportunity_score.is.null,expected_value.is.null")
       .order("created_at", { ascending: false })
@@ -265,7 +265,7 @@ Deno.serve(async (req) => {
       action_type: "prospect_pipeline_processed",
       entity_type: "prospect",
       entity_id: mode === "single" ? targets[0] : null,
-      metadata: {
+      details: {
         rule_version: RULE_VERSION,
         mode,
         app_id: body.app_id ?? null,

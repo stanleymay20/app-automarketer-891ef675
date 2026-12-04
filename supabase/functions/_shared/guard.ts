@@ -74,7 +74,7 @@ export function requireCron(req: Request): Response | null {
   const authHeader = req.headers.get("Authorization") ?? "";
   if (authHeader.startsWith("Bearer ")) {
     const token = authHeader.slice("Bearer ".length);
-    if (timingSafeEqual(token, SUPABASE_SERVICE_ROLE_KEY)) return null;
+    if (SUPABASE_SERVICE_ROLE_KEY && token && timingSafeEqual(token, SUPABASE_SERVICE_ROLE_KEY)) return null;
   }
   return errorResponse("Unauthorized: cron/service caller required", 401);
 }

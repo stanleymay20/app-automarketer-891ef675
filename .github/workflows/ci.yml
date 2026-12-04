@@ -65,8 +65,6 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Check sales Edge Function entrypoints
-        run: deno check --no-lock supabase/functions/prospect-action/index.ts supabase/functions/generate-proposal/index.ts supabase/functions/send-outreach/index.ts supabase/functions/autopilot-tick/index.ts supabase/functions/run-sequences/index.ts supabase/functions/conversion-webhook/index.ts supabase/functions/process-prospect-pipeline/index.ts
       - name: Test dispatch identity in Deno
         run: deno test supabase/functions/_shared/dispatch-identity_test.ts
       - name: Validate sales migrations against disposable fixture
@@ -77,3 +75,14 @@ jobs:
           psql -h localhost -U postgres -d sales_fixture -v ON_ERROR_STOP=1 -f supabase/migrations/20261204190000_sales_release_safeguards.sql
           psql -h localhost -U postgres -d sales_fixture -v ON_ERROR_STOP=1 -f supabase/migrations/20261204193000_sales_atomic_limits_and_dispatch.sql
           psql -h localhost -U postgres -d sales_fixture -v ON_ERROR_STOP=1 -f supabase/tests/sales-release-regression.sql
+
+  sales-edge-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check sales Edge Function entrypoints
+        run: deno check --no-lock --node-modules-dir=auto supabase/functions/prospect-action/index.ts supabase/functions/generate-proposal/index.ts supabase/functions/send-outreach/index.ts supabase/functions/autopilot-tick/index.ts supabase/functions/run-sequences/index.ts supabase/functions/conversion-webhook/index.ts supabase/functions/process-prospect-pipeline/index.ts

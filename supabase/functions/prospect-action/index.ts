@@ -1,6 +1,5 @@
-import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { checkSalesRateLimit } from "../_shared/guard.ts";
+import { checkSalesRateLimit, corsHeaders } from "../_shared/guard.ts";
 import { parseMeetingBrief } from "../_shared/sales-execution.ts";
 import { validateSuccessRecord, readSuccessRecord, successTasks, parseSuccessPlan } from "../_shared/customer-success.ts";
 import { assessCounteroffer, makePaymentAttestation, normalizeCurrency, parseNegotiationBrief } from "../_shared/negotiation.ts";
@@ -191,7 +190,7 @@ Deno.serve(async (req) => {
         status,
         stage: nextStage,
         saved_at: status === "saved" || status === "watching" ? nowIso : prospect.saved_at,
-      }).eq("id", prospect_id);
+      }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "view") {
       await logAction();
@@ -202,35 +201,35 @@ Deno.serve(async (req) => {
         contacted_at: nowIso,
         last_contacted_at: nowIso,
         next_action_at: daysFromNow(3),
-      }).eq("id", prospect_id);
+      }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "mark_responded") {
       await admin.from("prospects").update({
         status: "responded", stage: "responded", responded_at: nowIso, next_action_at: daysFromNow(1),
-      }).eq("id", prospect_id);
+      }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "mark_qualified") {
-      await admin.from("prospects").update({ stage: "qualified" }).eq("id", prospect_id);
+      await admin.from("prospects").update({ stage: "qualified" }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "mark_meeting") {
-      await admin.from("prospects").update({ stage: "meeting", next_action_at: daysFromNow(7) }).eq("id", prospect_id);
+      await admin.from("prospects").update({ stage: "meeting", next_action_at: daysFromNow(7) }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "mark_proposal") {
-      await admin.from("prospects").update({ stage: "proposal", next_action_at: daysFromNow(5) }).eq("id", prospect_id);
+      await admin.from("prospects").update({ stage: "proposal", next_action_at: daysFromNow(5) }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "mark_won" || action === "mark_converted") {
       await admin.from("prospects").update({
         status: "converted", stage: "won", converted_at: nowIso, next_action_at: null,
-      }).eq("id", prospect_id);
+      }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "mark_lost") {
-      await admin.from("prospects").update({ stage: "lost", next_action_at: null }).eq("id", prospect_id);
+      await admin.from("prospects").update({ stage: "lost", next_action_at: null }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "set_stage") {
       if (!stage || !ALLOWED_STAGES.includes(stage as any)) {
         return new Response(JSON.stringify({ error: "invalid stage" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
-      await admin.from("prospects").update({ stage }).eq("id", prospect_id);
+      await admin.from("prospects").update({ stage }).eq("id", prospect_id).eq("user_id",user.id);
       await logAction({ body: stage });
     } else if (action === "update_contact") {
       const patch: Record<string, unknown> = {};
@@ -240,13 +239,13 @@ Deno.serve(async (req) => {
       if (Object.keys(patch).length === 0) {
         return new Response(JSON.stringify({ error: "no valid fields" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
-      await admin.from("prospects").update(patch).eq("id", prospect_id);
+      await admin.from("prospects").update(patch).eq("id", prospect_id).eq("user_id",user.id);
       await logAction();
     } else if (action === "generate_outreach") {
       // pull product + persona context
       const [appRes, personaRes] = await Promise.all([
-        prospect.app_id ? admin.from("apps").select("name, description, target_audience, website_url").eq("id", prospect.app_id).maybeSingle() : Promise.resolve({ data: null } as any),
-        prospect.matched_persona_id ? admin.from("personas").select("*").eq("id", prospect.matched_persona_id).maybeSingle() : Promise.resolve({ data: null } as any),
+        prospect.app_id ? admin.from("apps").select("name, description, target_audience, website_url").eq("id", prospect.app_id).eq("user_id",user.id).maybeSingle() : Promise.resolve({ data: null } as any),
+        prospect.matched_persona_id ? admin.from("personas").select("*").eq("id", prospect.matched_persona_id).eq("user_id",user.id).maybeSingle() : Promise.resolve({ data: null } as any),
       ]);
       const ch = channel ?? (prospect.category === "grant" ? "grant_application" : prospect.category === "partner" ? "partnership_pitch" : "linkedin_message");
 
