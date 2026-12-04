@@ -1,3 +1,4 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -64,6 +65,7 @@ async function aiJSON(prompt: string): Promise<any> {
 }
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const authHeader = req.headers.get("Authorization") ?? "";

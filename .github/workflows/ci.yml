@@ -66,7 +66,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Test dispatch identity in Deno
-        run: deno test supabase/functions/_shared/dispatch-identity_test.ts
+        run: deno test supabase/functions/_shared/dispatch-identity_test.ts supabase/functions/_shared/cost-policy_test.ts
       - name: Validate sales migrations against disposable fixture
         env:
           PGPASSWORD: fixture_only

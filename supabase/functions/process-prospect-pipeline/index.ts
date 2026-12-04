@@ -1,3 +1,4 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 // Orchestrate enrich -> qualify -> estimate value for a single prospect or a
 // small batch belonging to the authenticated user. NO autopilot, NO sending,
 // NO review queue. Sets routing hint `autopilot_state` for later phases.
@@ -169,6 +170,7 @@ async function processOne(
 }
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   const pre = handlePreflight(req);
   if (pre) return pre;
 

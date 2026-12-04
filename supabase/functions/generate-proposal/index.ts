@@ -1,3 +1,4 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 // Generates a structured proposal draft for a prospect using Lovable AI Gateway.
 // SAFETY: writes a draft row only — never sends, never auto-accepts, never
 // changes pricing without a human. Caller must be authenticated and own the prospect.
@@ -30,6 +31,7 @@ function safeStr(v: unknown, max = 4000): string {
 }
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   const pf = handlePreflight(req);
   if (pf) return pf;
 

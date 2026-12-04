@@ -1,3 +1,4 @@
+import { enforceMeteredOperation, requiresMeteredSalesAction } from "../_shared/cost-policy.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { checkSalesRateLimit, corsHeaders } from "../_shared/guard.ts";
 import { parseMeetingBrief } from "../_shared/sales-execution.ts";
@@ -60,6 +61,7 @@ Deno.serve(async (req) => {
       expected_updated_at?: string;
     };
     const { prospect_id, action, channel, stage, contact } = body;
+    if(requiresMeteredSalesAction(action)){const denied=enforceMeteredOperation();if(denied)return denied;}
     if (!prospect_id || !action) {
       return new Response(JSON.stringify({ error: "prospect_id and action required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
