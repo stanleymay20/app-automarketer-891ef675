@@ -134,15 +134,15 @@ async function processOne(
   const currentState = (latest as any).autopilot_state as string | null;
   const HUMAN_STATES = new Set(["paused", "sending", "sent", "auto_sent", "done", "opted_out", "blocked"]);
   const earlyStage = ["new", "saved", "qualified"].includes(latest.stage ?? "");
-  if ((!currentState || !HUMAN_STATES.has(currentState)) && earlyStage && latest.review_status !== "rejected") {
+  if ((!currentState || !HUMAN_STATES.has(currentState)) && earlyStage && latest.review_status !== "rejected" && (!reviewOnly || (latest.category === "customer" && currentState !== "queued"))) {
     const changes = routing === "review_required"
       ? { autopilot_state: routing, review_status: "pending", review_reason: anyFailed ? "Qualification incomplete; inspect failed steps." : "Review required before outreach." }
       : { autopilot_state: routing };
     let update = admin.from("prospects").update(changes).eq("id", prospectId).eq("user_id", userId).eq("stage", latest.stage);
     update = currentState == null ? update.is("autopilot_state", null) : update.eq("autopilot_state", currentState);
     update = latest.review_status == null ? update.is("review_status", null) : update.eq("review_status", latest.review_status);
-    const { error: routeError } = await update;
-    if (routeError) return { prospect_id: prospectId, ok: false, steps, routing: null, summary: {}, error: routeError.message };
+    const { data: routed, error: routeError } = await update.select("id").maybeSingle();
+    if (routeError || !routed) return { prospect_id: prospectId, ok: false, steps, routing: null, summary: {}, error: routeError?.message ?? "Prospect state changed during research; refresh and review." };
   } else {
     return { prospect_id: prospectId, ok: false, steps, routing: null, summary: {}, error: "Prospect no longer eligible for routing." };
   }
@@ -210,7 +210,7 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (e) return errorResponse(`lookup failed: ${e.message}`, 500);
     if (!p) return errorResponse("Prospect not found", 404);
-    if (reviewOnly && (p.category !== "customer" || !["new", "saved", "qualified"].includes(p.stage ?? "") || ["paused", "sending", "sent", "auto_sent", "done", "opted_out", "blocked"].includes(p.autopilot_state ?? "") || p.review_status === "rejected")) return errorResponse("Prospect is not eligible for sales review", 409);
+    if (reviewOnly && (p.autopilot_state === "queued" || p.category !== "customer" || !["new", "saved", "qualified"].includes(p.stage ?? "") || ["paused", "sending", "sent", "auto_sent", "done", "opted_out", "blocked"].includes(p.autopilot_state ?? "") || p.review_status === "rejected")) return errorResponse("Prospect is not eligible for sales review", 409);
     targets = [p.id];
   } else {
     if (reviewOnly) return errorResponse("review_only requires a single prospect", 400);
