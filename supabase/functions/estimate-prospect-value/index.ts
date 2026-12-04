@@ -1,3 +1,4 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 // Estimate prospect expected value. Computes deal_probability, estimated_value,
 // expected_value (adjusted), confidence, and reasoning. NO autopilot, NO review queue.
 import {
@@ -50,6 +51,7 @@ interface AiJson {
 }
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   const pre = handlePreflight(req);
   if (pre) return pre;
 

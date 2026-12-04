@@ -27,6 +27,7 @@ export function ChatGPTConnection() {
   return <Card><CardHeader><CardTitle>ChatGPT connection</CardTitle>
     <CardDescription>Connect your marketing workspace and manage its access.</CardDescription></CardHeader>
     <CardContent className="space-y-4">
+      <div className="rounded border p-3 space-y-1"><p className="font-medium">Zero additional cost workflow</p><p className="text-sm text-muted-foreground">Prepare content in ChatGPT and save it as a pending draft. MCP does not call a separate AI gateway, publish, send or buy ads. Selected metered generation operations are disabled by default on the server. Hosting and provider quotas still apply; this is not a verified account-wide spending cap.</p></div>
       {!origin ? <p>The ChatGPT connection is not configured yet.</p> : <>
         <p>In ChatGPT on the web, add a custom MCP server using this address:</p>
         <code className="block break-all rounded bg-muted p-3">{origin}/mcp</code>
