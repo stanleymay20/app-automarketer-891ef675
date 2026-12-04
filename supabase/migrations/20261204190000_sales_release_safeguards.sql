@@ -7,6 +7,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
    IF NEW.status IS DISTINCT FROM 'draft' THEN RAISE EXCEPTION 'New proposals must be drafts'; END IF;
+   IF NEW.evidence ?| ARRAY['accepted_confirmation','sent_confirmation','manual_payment_attestation','customer_success_v1'] THEN RAISE EXCEPTION 'New drafts cannot contain commercial acceptance, payment or customer success evidence'; END IF;
  ELSE
    IF NEW.user_id IS DISTINCT FROM OLD.user_id OR NEW.prospect_id IS DISTINCT FROM OLD.prospect_id OR NEW.app_id IS DISTINCT FROM OLD.app_id OR NEW.meeting_id IS DISTINCT FROM OLD.meeting_id THEN
      RAISE EXCEPTION 'Proposal ownership and context are immutable';
@@ -22,6 +23,7 @@ BEGIN
        RAISE EXCEPTION 'Valid price, currency and external confirmation required';
      END IF;
    END IF;
+   IF NEW.status <> 'accepted' AND (NEW.evidence ?| ARRAY['accepted_confirmation','manual_payment_attestation','customer_success_v1']) THEN RAISE EXCEPTION 'Accepted deal evidence requires accepted status'; END IF;
    IF OLD.status='accepted' AND (NEW.evidence->'accepted_confirmation') IS DISTINCT FROM (OLD.evidence->'accepted_confirmation') THEN
      RAISE EXCEPTION 'Acceptance confirmation is immutable';
    END IF;

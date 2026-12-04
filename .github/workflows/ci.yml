@@ -65,6 +65,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Check sales Edge Function entrypoints
+        run: deno check --no-lock supabase/functions/prospect-action/index.ts supabase/functions/generate-proposal/index.ts supabase/functions/send-outreach/index.ts supabase/functions/autopilot-tick/index.ts supabase/functions/run-sequences/index.ts supabase/functions/conversion-webhook/index.ts supabase/functions/process-prospect-pipeline/index.ts
       - name: Test dispatch identity in Deno
         run: deno test supabase/functions/_shared/dispatch-identity_test.ts
       - name: Validate sales migrations against disposable fixture

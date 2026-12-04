@@ -3,7 +3,9 @@ BEGIN;
 DO $$
 DECLARE uid uuid:='00000000-0000-0000-0000-000000000001'; pid uuid;
 BEGIN
+ BEGIN INSERT INTO public.proposals(user_id,evidence) VALUES(uid,'{"manual_payment_attestation":{"amount":10}}'); RAISE EXCEPTION 'UNEXPECTED_EVIDENCE'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='UNEXPECTED_EVIDENCE' THEN RAISE; END IF; END;
  INSERT INTO public.proposals(user_id,proposal_title,proposal_value,currency) VALUES(uid,'test',100,'EUR') RETURNING id INTO pid;
+ BEGIN UPDATE public.proposals SET evidence='{"accepted_confirmation":"fake"}' WHERE id=pid; RAISE EXCEPTION 'UNEXPECTED_EARLY_EVIDENCE'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='UNEXPECTED_EARLY_EVIDENCE' THEN RAISE; END IF; END;
  BEGIN UPDATE public.proposals SET status='accepted' WHERE id=pid; RAISE EXCEPTION 'UNEXPECTED_ACCEPT'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='UNEXPECTED_ACCEPT' THEN RAISE; END IF; END;
  UPDATE public.proposals SET status='sent',evidence='{"sent_confirmation":"test"}' WHERE id=pid;
  BEGIN UPDATE public.proposals SET proposal_value=99 WHERE id=pid; RAISE EXCEPTION 'UNEXPECTED_EDIT'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='UNEXPECTED_EDIT' THEN RAISE; END IF; END;
