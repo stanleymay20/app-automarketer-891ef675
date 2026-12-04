@@ -53,6 +53,7 @@ const SECTIONS: NavSection[] = [
       { icon: Gauge, label: "Home", path: "/dashboard" },
       { icon: Gauge, label: "Reality", path: "/" },
       { icon: DollarSign, label: "Revenue", path: "/revenue" },
+      { icon: Brain, label: "Revenue Command", path: "/revenue-command" },
       { icon: BarChart3, label: "Performance", path: "/analytics" },
       { icon: FileText, label: "Executive Briefs", path: "/weekly-reports" },
     ],

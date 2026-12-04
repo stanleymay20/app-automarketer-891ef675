@@ -41,6 +41,7 @@ import Review from "./pages/Review";
 import Meetings from "./pages/Meetings";
 import Proposals from "./pages/Proposals";
 import CustomerSuccess from "./pages/CustomerSuccess";
+import RevenueCommand from "./pages/RevenueCommand";
 import Nurture from "./pages/Nurture";
 import BookMarketing from "./pages/BookMarketing";
 import Unsubscribe from "./pages/Unsubscribe";
@@ -98,6 +99,7 @@ function AppRoutes() {
       <Route path="/meetings" element={<ProtectedRoute><Meetings /></ProtectedRoute>} />
       <Route path="/proposals" element={<ProtectedRoute><Proposals /></ProtectedRoute>} />
       <Route path="/customer-success" element={<ProtectedRoute><CustomerSuccess /></ProtectedRoute>} />
+      <Route path="/revenue-command" element={<ProtectedRoute><RevenueCommand /></ProtectedRoute>} />
       <Route path="/distribution" element={<ProtectedRoute><Distribution /></ProtectedRoute>} />
       <Route path="/book-marketing" element={<ProtectedRoute><BookMarketing /></ProtectedRoute>} />
       <Route path="/orchestrator" element={<ProtectedRoute><Orchestrator /></ProtectedRoute>} />
