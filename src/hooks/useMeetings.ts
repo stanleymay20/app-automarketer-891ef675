@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
+import { meetingWindow, meetingOverlaps } from "@/lib/sales-execution";
 
 export type MeetingStatus = "scheduled" | "completed" | "cancelled" | "no_show";
 export type MeetingType = "discovery" | "demo" | "follow_up" | "closing" | "check_in" | "other";
@@ -130,11 +131,21 @@ export function useCreateMeeting() {
       if (!user) throw new Error("Not authenticated");
       if (!input.title?.trim()) throw new Error("Title is required");
       if (!input.scheduled_at) throw new Error("Date/time is required");
+      const duration = input.duration_minutes ?? 30;
+      const w = meetingWindow(input.scheduled_at, duration);
+      if (input.prospect_id) {
+        const {data:p,error} = await supabase.from("prospects").select("id,app_id").eq("id",input.prospect_id).eq("user_id",user.id).maybeSingle();
+        if(error || !p || (input.app_id && p.app_id && p.app_id !== input.app_id)) throw new Error("Invalid prospect or offering");
+      }
+      if(input.app_id){const {data:a,error}=await supabase.from("apps").select("id").eq("id",input.app_id).eq("user_id",user.id).maybeSingle();if(error || !a)throw new Error("Invalid offering");}
+      const {data:existing,error:overlapError}=await supabase.from("meetings").select("scheduled_at,duration_minutes,status").eq("user_id",user.id).eq("status","scheduled").gt("scheduled_at",new Date(w.start-480*60000).toISOString()).lt("scheduled_at",new Date(w.end).toISOString());
+      if(overlapError)throw new Error("Could not check existing meetings");
+      if(meetingOverlaps(input.scheduled_at,duration,existing ?? []))throw new Error("This overlaps an existing Scroll Marketer meeting");
       const { data, error } = await (supabase as any).from("meetings").insert({
         user_id: user.id,
         title: input.title.trim().slice(0, 200),
         scheduled_at: input.scheduled_at,
-        duration_minutes: Math.max(5, Math.min(480, input.duration_minutes ?? 30)),
+        duration_minutes: duration,
         meeting_type: input.meeting_type ?? "discovery",
         prospect_id: input.prospect_id ?? null,
         app_id: input.app_id ?? null,
