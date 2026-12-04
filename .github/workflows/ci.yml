@@ -88,3 +88,14 @@ jobs:
         run: deno check --no-lock --node-modules-dir=auto supabase/functions/prospect-action/index.ts supabase/functions/generate-proposal/index.ts supabase/functions/send-outreach/index.ts supabase/functions/autopilot-tick/index.ts supabase/functions/run-sequences/index.ts supabase/functions/conversion-webhook/index.ts supabase/functions/process-prospect-pipeline/index.ts
       - name: Run isolated sales HTTP handler acceptance tests
         run: deno test --no-lock --node-modules-dir=auto --allow-env supabase/tests/sales-handler_test.ts
+
+  sales-full-schema-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Replay complete migration history on network-isolated local Supabase database
+        run: bash scripts/rehearse-sales-schema.sh
