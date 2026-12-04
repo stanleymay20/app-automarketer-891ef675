@@ -21,7 +21,7 @@ async function sendOne(authHeader: string, payload: Record<string, unknown>) {
     body: JSON.stringify(payload),
   });
   const data = await res.json().catch(() => ({} as any));
-  return { ok: res.ok, data };
+  return { ok: res.ok && data?.status === "sent" && !!data?.provider_message_id, data };
 }
 
 Deno.serve(async (req) => {
@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
         .from("prospect_sequences")
         .update({ status: "sending" })
         .eq("id", step.id)
-        .eq("status", "scheduled")
+        .eq("status", "scheduled").eq("user_id",userId).eq("user_approved",true)
         .select("id")
         .maybeSingle();
       if (leaseErr || !leased) { skipped++; continue; }
@@ -101,8 +101,9 @@ Deno.serve(async (req) => {
         skipped++; continue;
       }
 
-      const subject = step.subject || `Following up — step ${step.step_number}`;
-      const text = step.body || `Hi${step.prospects?.name ? " " + step.prospects.name : ""}, just following up on my previous note.`;
+      const subject = step.subject?.trim();
+      const text = step.body?.trim();
+      if(!subject||!text){await admin.from("prospect_sequences").update({status:"skipped",error_message:"Missing approved message text"}).eq("id",step.id).eq("user_id",userId);skipped++;continue;}
 
       const { ok, data } = await sendOne(authHeader, {
         prospect_id: step.prospect_id,

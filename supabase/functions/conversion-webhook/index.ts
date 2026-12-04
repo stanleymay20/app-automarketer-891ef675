@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { validConversionEvent } from "../_shared/outreach-safety.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,7 +27,7 @@ async function hmacSha256Hex(secret: string, body: string): Promise<string> {
   return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// POST body: { email, amount, currency?, notes?, slug? }
+// POST body: { email, amount, currency, slug, event_id, notes? }
 // Required header: X-Signature: sha256=<hex hmac of raw body using CONVERSION_WEBHOOK_SECRET>
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -61,66 +62,36 @@ serve(async (req) => {
       });
     }
 
-    const email = (body.email || "").toString().trim().toLowerCase();
-    const amount = Number(body.amount || 0);
-    const currency = (body.currency || "USD").toString().toUpperCase().slice(0, 8);
-    const notes = body.notes ? String(body.notes).slice(0, 1000) : null;
-    const slug = body.slug ? String(body.slug).slice(0, 200) : null;
-
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !isFinite(amount) || amount < 0) {
-      return new Response(JSON.stringify({ error: "valid email and non-negative amount required" }), {
-        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    let event:ReturnType<typeof validConversionEvent>;
+    try{event=validConversionEvent(body);}catch(e){return new Response(JSON.stringify({error:(e as Error).message}),{status:400,headers:{...corsHeaders,"Content-Type":"application/json"}});}
+    const {email,amount,currency,slug,eventId}=event;
+    const notes=typeof body.notes==="string"?body.notes.slice(0,1000):null;
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
-    let appId: string | null = null;
-    if (slug) {
-      const { data: app } = await supabase
-        .from("apps").select("id").eq("landing_slug", slug).maybeSingle();
-      appId = app?.id || null;
+    const respond=(payload:unknown,status=200)=>new Response(JSON.stringify(payload),{status,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    const {data:app,error:appErr}=await supabase.from("apps").select("id,user_id").eq("landing_slug",slug).maybeSingle();
+    if(appErr||!app)return respond({error:"Offering not found or ambiguous"},404);
+    const {data:lead,error:leadErr}=await supabase.from("leads").select("id,user_id,app_id,source_content_id").eq("email",email).eq("app_id",app.id).eq("user_id",app.user_id).maybeSingle();
+    if(leadErr||!lead)return respond({error:"Lead not found or ambiguous for offering"},404);
+    const {data:conv,error}=await supabase.from("conversions").insert({
+      user_id:lead.user_id,lead_id:lead.id,app_id:lead.app_id,source_content_id:lead.source_content_id,
+      amount,currency,source:"webhook",notes,external_event_id:eventId
+    }).select("id").single();
+    let conversionId=conv?.id;
+    let deduplicated=false;
+    if(error){
+      if(error.code!=="23505")throw error;
+      const {data:existing,error:lookupErr}=await supabase.from("conversions").select("id,lead_id,amount,currency").eq("app_id",app.id).eq("user_id",app.user_id).eq("external_event_id",eventId).maybeSingle();
+      if(lookupErr||!existing||existing.lead_id!==lead.id||Number(existing.amount)!==amount||existing.currency!==currency)return respond({error:"Conflicting event identity"},409);
+      conversionId=existing.id;deduplicated=true;
     }
-
-    const leadQuery = supabase
-      .from("leads")
-      .select("id, user_id, app_id, source_content_id")
-      .eq("email", email)
-      .order("created_at", { ascending: false })
-      .limit(1);
-    if (appId) leadQuery.eq("app_id", appId);
-
-    const { data: leads } = await leadQuery;
-    const lead = leads?.[0];
-
-    if (!lead) {
-      return new Response(JSON.stringify({ error: "no matching lead" }), {
-        status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const { data: conv, error } = await supabase.from("conversions").insert({
-      user_id: lead.user_id,
-      lead_id: lead.id,
-      app_id: lead.app_id,
-      source_content_id: lead.source_content_id,
-      amount,
-      currency,
-      source: "webhook",
-      notes,
-    }).select().single();
-    if (error) throw error;
-
-    await supabase.from("leads")
-      .update({ status: "converted", lead_score: 100 })
-      .eq("id", lead.id);
-
-    return new Response(JSON.stringify({ ok: true, conversion_id: conv.id }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    const {error:updateErr}=await supabase.from("leads").update({status:"converted",lead_score:100}).eq("id",lead.id).eq("user_id",lead.user_id).eq("app_id",app.id);
+    if(updateErr)return respond({error:"Conversion recorded; lead update failed. Retry same event ID."},503);
+    return respond({ok:true,conversion_id:conversionId,deduplicated});
   } catch (err) {
     console.error("conversion-webhook error:", err);
     return new Response(JSON.stringify({ error: err instanceof Error ? err.message : "error" }), {

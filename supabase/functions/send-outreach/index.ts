@@ -2,6 +2,7 @@
 // Stores a row in prospect_messages and writes a `message_sent` activity log.
 // Auth required; ownership of the prospect is verified. Tokens stay server-side.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.7";
+import { outreachBlock,normalizeRecipient,escapeLike,canDispatch } from "../_shared/outreach-safety.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -56,13 +57,32 @@ Deno.serve(async (req) => {
     const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
     const { data: prospect, error: pErr } = await admin
-      .from("prospects").select("id,user_id,name,contact_email,stage,contacted_at")
+      .from("prospects").select("id,user_id,name,contact_email,stage,pipeline_stage,status,autopilot_state,review_status,contacted_at")
       .eq("id", prospect_id).single();
     if (pErr || !prospect) throw new Error("Prospect not found");
     if (prospect.user_id !== userId) throw new Error("Not allowed");
 
-    const toAddress = (to_override || prospect.contact_email || "").trim();
-    if (!toAddress) throw new Error("Prospect has no contact email on file");
+    const toAddress=normalizeRecipient(prospect.contact_email);
+    if(!toAddress|| (to_override && normalizeRecipient(to_override)!==toAddress))throw new Error("Recipient must match the verified prospect email");
+    if(subject.length>200||text.length>10000||/[\r\n]/.test(subject))throw new Error("Invalid message length or subject");
+    if(outreachBlock(prospect))throw new Error("Prospect is restricted");
+    if(approved){
+      if(Deno.env.get("SCROLL_SALES_LIVE_SENDS")!=="true")throw new Error("Sales email dispatch is disabled pending release approval");
+      const {data:subscribers,error:consentErr}=await admin.from("email_subscribers").select("status,consent_at,unsubscribed_at")
+        .eq("user_id",userId).ilike("email",escapeLike(toAddress));
+      if(consentErr)throw new Error("Consent verification unavailable");
+      const blocked=(subscribers??[]).some(s=>s.unsubscribed_at||["unsubscribed","bounced","complained","suppressed"].includes(s.status));
+      const consent=(subscribers??[]).some(s=>s.status==="active"&&s.consent_at&&!s.unsubscribed_at);
+      const {data:related,error:relatedErr}=await admin.from("prospects").select("stage,pipeline_stage,status,autopilot_state,review_status")
+        .eq("user_id",userId).ilike("contact_email",escapeLike(toAddress));
+      if(relatedErr||!canDispatch(approved,true,consent,blocked||(related??[]).some(p=>!!outreachBlock(p))))throw new Error("Documented consent or suppression check failed");
+      if(sequence_id||sequence_step_id){
+        if(!sequence_step_id||sequence_id!==sequence_step_id)throw new Error("Invalid sequence reference");
+        const {data:step,error:stepErr}=await admin.from("prospect_sequences").select("id,status,user_approved,subject,body")
+          .eq("id",sequence_step_id).eq("user_id",userId).eq("prospect_id",prospect_id).maybeSingle();
+        if(stepErr||!step||step.status!=="sending"||step.user_approved!==true||step.subject?.trim()!==subject||step.body?.trim()!==text)throw new Error("Sequence step is not approved for this exact message");
+      }
+    }
 
     // Pre-insert: if not approved -> pending_approval (NO send). Otherwise queued.
     const initialStatus = approved ? "queued" : "pending_approval";
@@ -136,6 +156,7 @@ Deno.serve(async (req) => {
         providerErr = (data?.message || data?.error || `Resend HTTP ${res.status}`).toString().slice(0, 500);
       } else {
         providerId = data?.id || data?.data?.id || null;
+        if(!providerId)providerErr="Provider response missing delivery reference; reconcile before retrying";
       }
     } catch (e) {
       providerErr = (e as Error).message;
