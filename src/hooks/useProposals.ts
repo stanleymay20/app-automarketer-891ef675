@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
+import { canTransitionProposal } from "@/lib/sales-execution";
 
 export type ProposalStatus = "draft" | "sent" | "viewed" | "accepted" | "rejected" | "expired";
 
@@ -115,8 +116,9 @@ export function useUpdateProposal() {
                        "roi_estimate", "next_steps", "expires_at"]) {
         if (k in patch) safe[k] = (patch as any)[k];
       }
+      if (patch.proposal_value != null && (!Number.isFinite(patch.proposal_value) || patch.proposal_value <= 0 || patch.proposal_value > 1e12)) throw new Error("Enter a valid positive price");
       const { data, error } = await (supabase as any).from("proposals")
-        .update(safe).eq("id", id).eq("user_id", user.id).select().single();
+        .update(safe).eq("id", id).eq("user_id", user.id).eq("status","draft").select().single();
       if (error) throw error;
       return data as Proposal;
     },
@@ -134,13 +136,16 @@ export function useTransitionProposal() {
   const { user } = useAuth();
   const { toast } = useToast();
   return useMutation({
-    mutationFn: async ({ id, status, rejection_reason }:
-      { id: string; status: ProposalStatus; rejection_reason?: string }) => {
+    mutationFn: async ({ id, status, rejection_reason, evidence }:
+      { id: string; status: ProposalStatus; rejection_reason?: string; evidence?: string }) => {
       if (!user) throw new Error("Not authenticated");
+      const {data:current,error:readError}=await (supabase as any).from("proposals").select("status,proposal_value,evidence").eq("id",id).eq("user_id",user.id).single();
+      if(readError || !current || !canTransitionProposal(current.status,status,current.proposal_value,evidence)) throw new Error("Invalid status change or missing price / external confirmation");
       const patch: Record<string, unknown> = { status };
+      if (evidence?.trim()) patch.evidence = {...(current.evidence ?? {}), [status + "_confirmation"]:evidence.trim().slice(0,1000)};
       if (status === "rejected" && rejection_reason) patch.rejection_reason = rejection_reason.slice(0, 500);
       const { data, error } = await (supabase as any).from("proposals")
-        .update(patch).eq("id", id).eq("user_id", user.id).select().single();
+        .update(patch).eq("id", id).eq("user_id", user.id).eq("status",current.status).select().single();
       if (error) throw error;
       try {
         await (supabase as any).from("automation_audit_log").insert({

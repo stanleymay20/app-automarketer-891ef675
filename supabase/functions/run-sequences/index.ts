@@ -21,7 +21,7 @@ async function sendOne(authHeader: string, payload: Record<string, unknown>) {
     body: JSON.stringify(payload),
   });
   const data = await res.json().catch(() => ({} as any));
-  return { ok: res.ok, data };
+  return { ok: res.ok && data?.status === "sent" && !!data?.provider_message_id, data };
 }
 
 Deno.serve(async (req) => {
@@ -40,6 +40,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({} as any));
     const limit = Math.min(Math.max(parseInt(body?.limit ?? "20", 10) || 20, 1), 100);
     const dryRun = !!body?.dry_run;
+    if(!dryRun&&Deno.env.get("SCROLL_SALES_LIVE_SENDS")!=="true")throw new Error("Sales email dispatch is disabled pending release approval");
 
     const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
@@ -54,7 +55,12 @@ Deno.serve(async (req) => {
       .limit(limit);
     if (dueErr) throw dueErr;
 
-    const items = (due || []).filter((s: any) => s.prospects?.user_id === userId);
+    // PostgREST may infer embedded relationships as arrays when no generated types are supplied.
+    type DueStep={id:string;prospect_id:string;subject:string|null;body:string|null;user_approved:boolean;prospects:{contact_email:string|null;user_id:string}|null};
+    const items=(due??[]).map(row=>{
+      const r=row as unknown as Omit<DueStep,"prospects">&{prospects:DueStep["prospects"]|NonNullable<DueStep["prospects"]>[]};
+      return {...r,prospects:Array.isArray(r.prospects)?(r.prospects.length===1?r.prospects[0]:null):r.prospects};
+    }).filter(s=>s.prospects?.user_id===userId);
 
     if (dryRun) {
       const approvedCount = items.filter((s: any) => s.user_approved === true).length;
@@ -88,7 +94,7 @@ Deno.serve(async (req) => {
         .from("prospect_sequences")
         .update({ status: "sending" })
         .eq("id", step.id)
-        .eq("status", "scheduled")
+        .eq("status", "scheduled").eq("user_id",userId).eq("user_approved",true)
         .select("id")
         .maybeSingle();
       if (leaseErr || !leased) { skipped++; continue; }
@@ -101,8 +107,9 @@ Deno.serve(async (req) => {
         skipped++; continue;
       }
 
-      const subject = step.subject || `Following up — step ${step.step_number}`;
-      const text = step.body || `Hi${step.prospects?.name ? " " + step.prospects.name : ""}, just following up on my previous note.`;
+      const subject = step.subject?.trim();
+      const text = step.body?.trim();
+      if(!subject||!text){await admin.from("prospect_sequences").update({status:"skipped",error_message:"Missing approved message text"}).eq("id",step.id).eq("user_id",userId);skipped++;continue;}
 
       const { ok, data } = await sendOne(authHeader, {
         prospect_id: step.prospect_id,

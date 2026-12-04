@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useApps } from "@/hooks/useApps";
+import { useRunProspectPipeline } from "@/hooks/useRunProspectPipeline";
+import { salesTask } from "@/lib/sales-workflow";
 import { useDiscoverProspects, useProspects, type Prospect } from "@/hooks/useProspects";
 import {
   ArrowRight,
@@ -67,6 +69,7 @@ export default function FirstClient() {
   const [appId, setAppId] = useState<string>("");
   const { data: prospects = [], isLoading } = useProspects(appId || undefined);
   const discover = useDiscoverProspects();
+  const pipeline = useRunProspectPipeline();
 
   useEffect(() => {
     if (!appId && apps.length > 0) setAppId(apps[0].id);
@@ -168,6 +171,26 @@ export default function FirstClient() {
             </CardContent>
           </Card>
         )}
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Scroll Sales AI — work queue</CardTitle>
+            <CardDescription>Run research, qualification and opportunity estimation for individual accounts, then review the result before outreach. Existing CRM stages drive the next tasks; this panel does not send messages or book meetings.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {!appId || isLoading ? <p className="text-sm text-muted-foreground">Select an offering and load its prospects.</p> :
+              customers.filter(p => salesTask(p) !== "none").length === 0 ? <p className="text-sm text-muted-foreground">No actionable prospects. Discover customers or check the existing pipeline.</p> :
+              customers.filter(p => salesTask(p) !== "none").slice(0, 15).map(p => {
+                const task = salesTask(p);
+                return <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+                  <div><p className="font-medium">{p.name}</p><p className="text-xs text-muted-foreground">{p.contact_name || "Decision-maker not recorded"} · {task}</p></div>
+                  {task === "research" ? <Button size="sm" disabled={pipeline.isPending} onClick={() => pipeline.mutate({ prospect_id: p.id, mode: "single", review_only: true })}>Run sales research</Button> :
+                    <Button size="sm" variant="outline" asChild><Link to={task === "review" ? "/review" : task === "meeting" ? "/meetings" : task === "proposal" ? "/proposals" : "/prospects"}>Open {task}</Link></Button>}
+                </div>;
+              })}
+            {pipeline.data && <p className="text-sm" role="status">Last research run: {pipeline.data.succeeded} succeeded, {pipeline.data.failed} failed. Inspect the review queue before contacting anyone.</p>}
+          </CardContent>
+        </Card>
 
         <div className="grid gap-6 xl:grid-cols-[0.9fr_1.4fr]">
           <Card>

@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { DollarSign, Users, MousePointerClick, TrendingUp, ExternalLink } from "lucide-react";
 import { Link } from "react-router-dom";
+import { groupCurrencyAmounts,formatCurrency } from "@/lib/revenue-integrity";
 
 export default function Revenue() {
   const { data: apps = [] } = useApps();
@@ -23,17 +24,17 @@ export default function Revenue() {
   const addConversion = useAddConversion();
   const updateLead = useUpdateLead();
 
-  const totalRevenue = useMemo(() => conversions.reduce((sum, c) => sum + Number(c.amount || 0), 0), [conversions]);
+  const conversionTotals = useMemo(() => groupCurrencyAmounts(conversions), [conversions]);
   const totalLeads = leads.length;
   const totalClicks = clicks.length;
-  const conversionRate = totalLeads > 0 ? ((conversions.length / totalLeads) * 100).toFixed(1) : "0";
+  const conversionRate = totalLeads > 0 ? ((new Set(conversions.map(c=>c.lead_id).filter(id=>leads.some(l=>l.id===id))).size / totalLeads) * 100).toFixed(1) : "0";
 
   const [convDialogLead, setConvDialogLead] = useState<string | null>(null);
   const [convAmount, setConvAmount] = useState("");
   const [convNotes, setConvNotes] = useState("");
 
   const handleRecordConversion = (leadId: string, appId: string, sourceContentId: string | null) => {
-    if (!convAmount || isNaN(Number(convAmount))) return;
+    if (!convAmount || !Number.isFinite(Number(convAmount)) || Number(convAmount) < 0) return;
     addConversion.mutate(
       { lead_id: leadId, app_id: appId, source_content_id: sourceContentId, amount: Number(convAmount), notes: convNotes },
       {
@@ -93,10 +94,10 @@ export default function Revenue() {
           </Card>
           <Card>
             <CardHeader className="flex-row items-center justify-between pb-2">
-              <CardTitle className="text-xs text-muted-foreground">Revenue</CardTitle>
+              <CardTitle className="text-xs text-muted-foreground">Recorded conversions by currency</CardTitle>
               <DollarSign className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent><div className="text-2xl font-bold">${totalRevenue.toFixed(2)}</div></CardContent>
+            <CardContent><div className="space-y-1 text-lg font-bold">{conversionTotals.length?conversionTotals.map(c=><div key={c.currency}>{formatCurrency(c.amount,c.currency)}</div>):"No amounts recorded"}</div><p className="text-xs text-muted-foreground">Not independently verified cash receipts</p></CardContent>
           </Card>
         </div>
 
@@ -226,7 +227,7 @@ export default function Revenue() {
                   {conversions.slice(0, 10).map((c) => (
                     <TableRow key={c.id}>
                       <TableCell>{appName(c.app_id)}</TableCell>
-                      <TableCell className="font-medium">${Number(c.amount).toFixed(2)} {c.currency}</TableCell>
+                      <TableCell className="font-medium">{formatCurrency(Number(c.amount),c.currency)}</TableCell>
                       <TableCell><Badge variant="outline">{c.source}</Badge></TableCell>
                       <TableCell className="text-xs text-muted-foreground">{new Date(c.created_at).toLocaleDateString()}</TableCell>
                     </TableRow>

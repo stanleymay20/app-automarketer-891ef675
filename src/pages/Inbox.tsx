@@ -17,6 +17,7 @@ import { Inbox as InboxIcon, Loader2, Plus, Mail, Linkedin, MessageSquare, Arrow
 import { format } from "date-fns";
 import { useReplies, useRecordReply, type ReplyChannel } from "@/hooks/useReplies";
 import { useProspects } from "@/hooks/useProspects";
+import { useAnalyzeSalesReply } from "@/hooks/useAnalyzeSalesReply";
 
 const CHANNEL_ICON: Record<string, any> = {
   email: Mail, linkedin: Linkedin, x: MessageSquare, manual: MessageSquare, other: MessageSquare,
@@ -26,6 +27,7 @@ export default function Inbox() {
   const { data: replies = [], isLoading } = useReplies();
   const { data: prospects = [] } = useProspects();
   const record = useRecordReply();
+  const analyze = useAnalyzeSalesReply();
 
   const [open, setOpen] = useState(false);
   const [prospectId, setProspectId] = useState<string>("");
@@ -101,8 +103,7 @@ export default function Inbox() {
               <h3 className="font-display text-lg font-semibold">No replies yet</h3>
               <p className="max-w-md text-sm text-muted-foreground">
                 When a prospect replies to your outreach, record it here. The prospect's stage
-                will auto-advance to Responded. Gmail and Outlook polling can be added later
-                without changing this page.
+                will auto-advance to Responded. Gmail reply sync is available when configured; manual entry also works.
               </p>
               {prospects.length > 0 && (
                 <Button variant="outline" onClick={() => setOpen(true)}>
@@ -151,6 +152,19 @@ export default function Inbox() {
                     <p className="whitespace-pre-wrap text-sm text-foreground">
                       {r.body || <span className="italic text-muted-foreground">(empty body)</span>}
                     </p>
+                    {r.direction === "inbound" && p?.category === "customer" && (r.body || r.subject) && (
+                      <div className="mt-4 space-y-3 rounded-lg border p-3">
+                        <p className="text-xs text-muted-foreground">Sales conversation assistant: analysis uses your configured Lovable AI provider and shares the selected reply, contact name and product context. Draft only; nothing is sent or booked.</p>
+                        <Button size="sm" variant="outline" disabled={analyze.isPending} onClick={() => analyze.mutate({ prospect_id: r.prospect_id, reply_id: r.id })}> {analyze.isPending && analyze.variables?.reply_id === r.id ? "Analyzing…" : "Analyze reply with AI"}</Button>
+                        {analyze.isError && analyze.variables?.reply_id === r.id && <p role="alert" className="text-sm text-destructive">Analysis failed. Please retry.</p>}
+                        {analyze.data?.reply_id === r.id && <div className="space-y-2" role="status">
+                          <Badge variant="outline">{analyze.data.analysis.intent.replaceAll("_", " ")}</Badge>
+                          <p className="text-sm">{analyze.data.analysis.summary}</p>
+                          <p className="text-sm"><strong>Suggested next step:</strong> {analyze.data.analysis.next_action}</p>
+                          {analyze.data.analysis.draft && <><Label>Suggested reply — review before using</Label><Textarea key={r.id + analyze.data.analysis.draft} defaultValue={analyze.data.analysis.draft} rows={5} /></>}
+                        </div>}
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               );
