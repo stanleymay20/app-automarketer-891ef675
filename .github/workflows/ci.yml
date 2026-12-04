@@ -86,3 +86,5 @@ jobs:
           deno-version: v2.x
       - name: Check sales Edge Function entrypoints
         run: deno check --no-lock --node-modules-dir=auto supabase/functions/prospect-action/index.ts supabase/functions/generate-proposal/index.ts supabase/functions/send-outreach/index.ts supabase/functions/autopilot-tick/index.ts supabase/functions/run-sequences/index.ts supabase/functions/conversion-webhook/index.ts supabase/functions/process-prospect-pipeline/index.ts
+      - name: Run isolated sales HTTP handler acceptance tests
+        run: deno test --no-lock --node-modules-dir=auto --allow-env supabase/tests/sales-handler_test.ts

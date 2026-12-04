@@ -1,4 +1,3 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { validConversionEvent } from "../_shared/outreach-safety.ts";
 
@@ -29,8 +28,9 @@ async function hmacSha256Hex(secret: string, body: string): Promise<string> {
 
 // POST body: { email, amount, currency, slug, event_id, notes? }
 // Required header: X-Signature: sha256=<hex hmac of raw body using CONVERSION_WEBHOOK_SECRET>
-serve(async (req) => {
+export async function handleConversionWebhook(req:Request):Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if(req.method!=="POST")return new Response(JSON.stringify({error:"Method not allowed"}),{status:405,headers:{...corsHeaders,"Content-Type":"application/json"}});
 
   try {
     const secret = Deno.env.get("CONVERSION_WEBHOOK_SECRET");
@@ -98,4 +98,6 @@ serve(async (req) => {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-});
+}
+
+if(import.meta.main)Deno.serve(handleConversionWebhook);

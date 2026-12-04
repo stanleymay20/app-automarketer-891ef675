@@ -28,8 +28,9 @@ function asHtml(body: string) {
   return body.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br/>")}</p>`).join("\n");
 }
 
-Deno.serve(async (req) => {
+export async function handleSendOutreach(req:Request):Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if(req.method!=="POST")return new Response(JSON.stringify({error:"Method not allowed"}),{status:405,headers:{...corsHeaders,"Content-Type":"application/json"}});
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -60,7 +61,7 @@ Deno.serve(async (req) => {
 
     const { data: prospect, error: pErr } = await admin
       .from("prospects").select("id,user_id,name,contact_email,stage,pipeline_stage,status,autopilot_state,review_status,contacted_at")
-      .eq("id", prospect_id).single();
+      .eq("id", prospect_id).eq("user_id",userId).single();
     if (pErr || !prospect) throw new Error("Prospect not found");
     if (prospect.user_id !== userId) throw new Error("Not allowed");
 
@@ -192,14 +193,16 @@ Deno.serve(async (req) => {
     if(receiptErr)return new Response(JSON.stringify({error:"Provider accepted message but receipt storage failed; reconcile without retrying",message_id:queued.id}),{status:503,headers:{...corsHeaders,"Content-Type":"application/json"}});
 
     // Advance prospect to 'contacted' (don't downgrade later stages) + stamp timestamps.
-    await admin.from("prospects").update({
+    let prospectUpdate=admin.from("prospects").update({
       stage: prospect.stage && !["new","saved","qualified"].includes(prospect.stage)
         ? prospect.stage : "contacted",
       contacted_at: prospect.contacted_at || now,
       last_contacted_at: now,
       sent_at: now,
       updated_at: now,
-    }).eq("id", prospect_id).eq("user_id",userId).eq("stage",prospect.stage).eq("autopilot_state",prospect.autopilot_state);
+    }).eq("id", prospect_id).eq("user_id",userId).eq("stage",prospect.stage);
+    prospectUpdate=prospect.autopilot_state==null?prospectUpdate.is("autopilot_state",null):prospectUpdate.eq("autopilot_state",prospect.autopilot_state);
+    await prospectUpdate;
 
     // Activity feed
     await admin.from("prospect_actions").insert({
@@ -224,4 +227,6 @@ Deno.serve(async (req) => {
       { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
-});
+}
+
+if(import.meta.main)Deno.serve(handleSendOutreach);
