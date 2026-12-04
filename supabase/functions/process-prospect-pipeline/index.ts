@@ -87,6 +87,7 @@ async function processOne(
   userId: string,
   authHeader: string,
   admin: ReturnType<typeof adminClient>,
+  reviewOnly: boolean,
 ): Promise<PerProspect> {
   const steps: StepResult[] = [];
   for (const step of STEPS) {
@@ -99,7 +100,7 @@ async function processOne(
   const { data: latest, error: pErr } = await admin
     .from("prospects")
     .select(
-      "enrichment_confidence,opportunity_score,opportunity_confidence,segment,expected_value,expected_value_confidence,value_currency,autopilot_state",
+      "enrichment_confidence,opportunity_score,opportunity_confidence,segment,expected_value,expected_value_confidence,value_currency,autopilot_state,review_status,stage,category",
     )
     .eq("id", prospectId)
     .eq("user_id", userId)
@@ -119,7 +120,8 @@ async function processOne(
   const evStep = steps.find((s) => s.step === "estimate-prospect-value");
   const reviewWorthy = !!evStep?.data?.review_worthy;
 
-  const routing = deriveRoutingState({
+  const anyFailed = steps.some((s) => !s.ok);
+  const routing = reviewOnly || anyFailed ? "review_required" : deriveRoutingState({
     opportunity_score: latest.opportunity_score,
     opportunity_confidence: latest.opportunity_confidence,
     expected_value: latest.expected_value,
@@ -130,16 +132,20 @@ async function processOne(
   // Only persist routing hint if the prospect isn't already in a downstream
   // human-managed state (paused/done/sent etc.). We only set queued/review_required/idle.
   const currentState = (latest as any).autopilot_state as string | null;
-  const HUMAN_STATES = new Set(["paused", "sending", "sent", "done", "opted_out"]);
-  if (!currentState || !HUMAN_STATES.has(currentState)) {
-    await admin
-      .from("prospects")
-      .update({ autopilot_state: routing })
-      .eq("id", prospectId)
-      .eq("user_id", userId);
+  const HUMAN_STATES = new Set(["paused", "sending", "sent", "auto_sent", "done", "opted_out", "blocked"]);
+  const earlyStage = ["new", "saved", "qualified"].includes(latest.stage ?? "");
+  if ((!currentState || !HUMAN_STATES.has(currentState)) && earlyStage && latest.review_status !== "rejected") {
+    const changes = routing === "review_required"
+      ? { autopilot_state: routing, review_status: "pending", review_reason: anyFailed ? "Qualification incomplete; inspect failed steps." : "Review required before outreach." }
+      : { autopilot_state: routing };
+    let update = admin.from("prospects").update(changes).eq("id", prospectId).eq("user_id", userId).eq("stage", latest.stage);
+    update = currentState == null ? update.is("autopilot_state", null) : update.eq("autopilot_state", currentState);
+    update = latest.review_status == null ? update.is("review_status", null) : update.eq("review_status", latest.review_status);
+    const { error: routeError } = await update;
+    if (routeError) return { prospect_id: prospectId, ok: false, steps, routing: null, summary: {}, error: routeError.message };
+  } else {
+    return { prospect_id: prospectId, ok: false, steps, routing: null, summary: {}, error: "Prospect no longer eligible for routing." };
   }
-
-  const anyFailed = steps.some((s) => !s.ok);
 
   return {
     prospect_id: prospectId,
@@ -177,6 +183,7 @@ Deno.serve(async (req) => {
     app_id?: string;
     limit?: number;
     mode?: "single" | "batch";
+    review_only?: boolean;
   }>(req);
 
   const mode: "single" | "batch" =
@@ -186,6 +193,7 @@ Deno.serve(async (req) => {
         ? "single"
         : "batch";
 
+  const reviewOnly = body.review_only === true;
   const limit = Math.max(1, Math.min(25, Number(body.limit ?? 10) || 10));
   const authHeader = req.headers.get("Authorization") ?? "";
   const admin = adminClient();
@@ -196,14 +204,16 @@ Deno.serve(async (req) => {
     if (!body.prospect_id) return errorResponse("prospect_id required in single mode", 400);
     const { data: p, error: e } = await admin
       .from("prospects")
-      .select("id")
+      .select("id,category,stage,autopilot_state,review_status")
       .eq("id", body.prospect_id)
       .eq("user_id", auth.id)
       .maybeSingle();
     if (e) return errorResponse(`lookup failed: ${e.message}`, 500);
     if (!p) return errorResponse("Prospect not found", 404);
+    if (reviewOnly && (p.category !== "customer" || !["new", "saved", "qualified"].includes(p.stage ?? "") || ["paused", "sending", "sent", "auto_sent", "done", "opted_out", "blocked"].includes(p.autopilot_state ?? "") || p.review_status === "rejected")) return errorResponse("Prospect is not eligible for sales review", 409);
     targets = [p.id];
   } else {
+    if (reviewOnly) return errorResponse("review_only requires a single prospect", 400);
     let q = admin
       .from("prospects")
       .select("id,enriched_at,opportunity_score,expected_value,autopilot_state,discovered_at,created_at")
@@ -235,7 +245,7 @@ Deno.serve(async (req) => {
   const results: PerProspect[] = [];
   for (const id of targets) {
     // Sequential to respect downstream per-user AI rate limits.
-    const r = await processOne(id, auth.id, authHeader, admin);
+    const r = await processOne(id, auth.id, authHeader, admin, reviewOnly);
     results.push(r);
   }
 

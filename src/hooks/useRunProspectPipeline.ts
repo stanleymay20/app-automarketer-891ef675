@@ -32,6 +32,7 @@ export interface RunPipelineInput {
   app_id?: string;
   limit?: number;
   mode?: "single" | "batch";
+  review_only?: boolean;
 }
 
 export interface RunPipelineResult {
@@ -61,6 +62,8 @@ export function useRunProspectPipeline() {
     },
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: ["prospects"] });
+      qc.invalidateQueries({ queryKey: ["review-queue"] });
+      qc.invalidateQueries({ queryKey: ["review-queue-count"] });
       if (d.processed === 0) {
         toast({ title: "Nothing to process", description: d.message ?? "All caught up." });
         return;
