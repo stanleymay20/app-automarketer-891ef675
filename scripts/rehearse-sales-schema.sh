@@ -10,7 +10,13 @@ test -d "$root/supabase/migrations"
 work="$(mktemp -d)"
 cd "$work"
 unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_ID DATABASE_URL PGHOST PGPORT PGUSER PGPASSWORD
+supabase --version
 supabase init
+# CLI 3.4+ initializes JSONC rather than TOML; convert the locally generated config.
+if [[ ! -f supabase/config.toml && -f supabase/config.jsonc ]]; then
+  supabase config convert --to toml
+fi
+test -f supabase/config.toml
 # Unique fixed ID on this ephemeral runner, no production configuration copied.
 sed -i 's/^project_id = .*/project_id = "sales-release-ci"/' supabase/config.toml
 grep -qx 'project_id = "sales-release-ci"' supabase/config.toml
