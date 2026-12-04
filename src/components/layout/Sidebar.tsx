@@ -76,6 +76,7 @@ const SECTIONS: NavSection[] = [
       { icon: ShieldCheck, label: "Review", path: "/review" },
       { icon: CalendarClock, label: "Meetings", path: "/meetings" },
       { icon: ScrollText, label: "Proposals", path: "/proposals" },
+      { icon: Users, label: "Customer Success", path: "/customer-success" },
       { icon: Inbox, label: "Inbox", path: "/inbox" },
       { icon: Mail, label: "Nurture", path: "/nurture" },
       { icon: Megaphone, label: "Distribution", path: "/distribution" },

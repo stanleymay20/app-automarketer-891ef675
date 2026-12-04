@@ -1,0 +1,6 @@
+# Phase 5 — Customer success
+- Protected Customer Success workspace, based on existing accepted proposals. One record per deal, not one unique customer. Existing accepted proposal limit is 100; no aggregate over all historical customers.
+- Owner-scoped edge action requires recorded external acceptance; validates onboarding, observed satisfaction, known renewal/check-in dates, issues, goals and customer-stated expansion interest. Updates use a version check and preserve evidence keys. Current state is stored in proposal evidence, not immutable history.
+- Deterministic tasks prioritize issues and low satisfaction, onboarding and due check-ins/renewals. Expansion only when customer-stated interest, completed onboarding, high observed satisfaction and no recorded issues. Unknown values stay unknown.
+- User-triggered AI advisory plan, no external communication. No raw customer names or receipt evidence passed to the model. Provider notice shown. Contact-restricted prospects cannot generate plans.
+- No trained churn prediction, telemetry, contract/renewal billing or customer lifetime value model. These require real data and integration. No automated messages, scheduling, production deploy, spend or funds movement. Existing AI quota may be used on invocation. Database-level workflow enforcement and staging E2E verification still pending.
