@@ -1,3 +1,4 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 // Enrich a single prospect using Firecrawl + Perplexity + Lovable AI (Gemini).
 // Safe defaults: never overwrites manual fields unless new confidence is higher,
 // never marks an email as "verified" (uses email_confidence instead).
@@ -165,6 +166,7 @@ Return JSON only.`;
 }
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   const pre = handlePreflight(req);
   if (pre) return pre;
 

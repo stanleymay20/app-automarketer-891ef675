@@ -16,6 +16,7 @@ import Calendar from "./pages/Calendar";
 import Analytics from "./pages/Analytics";
 import WeeklyReports from "./pages/WeeklyReports";
 import Settings from "./pages/Settings";
+import ChatGPTConnect from "./pages/ChatGPTConnect";
 import AutopilotSettings from "./pages/AutopilotSettings";
 import DawnAutopilotSettings from "./pages/DawnAutopilotSettings";
 import Auth from "./pages/Auth";
@@ -40,6 +41,8 @@ import Inbox from "./pages/Inbox";
 import Review from "./pages/Review";
 import Meetings from "./pages/Meetings";
 import Proposals from "./pages/Proposals";
+import CustomerSuccess from "./pages/CustomerSuccess";
+import RevenueCommand from "./pages/RevenueCommand";
 import Nurture from "./pages/Nurture";
 import BookMarketing from "./pages/BookMarketing";
 import Unsubscribe from "./pages/Unsubscribe";
@@ -96,6 +99,8 @@ function AppRoutes() {
       <Route path="/review" element={<ProtectedRoute><Review /></ProtectedRoute>} />
       <Route path="/meetings" element={<ProtectedRoute><Meetings /></ProtectedRoute>} />
       <Route path="/proposals" element={<ProtectedRoute><Proposals /></ProtectedRoute>} />
+      <Route path="/customer-success" element={<ProtectedRoute><CustomerSuccess /></ProtectedRoute>} />
+      <Route path="/revenue-command" element={<ProtectedRoute><RevenueCommand /></ProtectedRoute>} />
       <Route path="/distribution" element={<ProtectedRoute><Distribution /></ProtectedRoute>} />
       <Route path="/book-marketing" element={<ProtectedRoute><BookMarketing /></ProtectedRoute>} />
       <Route path="/orchestrator" element={<ProtectedRoute><Orchestrator /></ProtectedRoute>} />
@@ -104,6 +109,7 @@ function AppRoutes() {
       <Route path="/funding" element={<ProtectedRoute><Funding /></ProtectedRoute>} />
       <Route path="/funding/investors" element={<ProtectedRoute><Investors /></ProtectedRoute>} />
       <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+      <Route path="/chatgpt-connect" element={<ChatGPTConnect />} />
       <Route path="/settings/autopilot" element={<ProtectedRoute><AutopilotSettings /></ProtectedRoute>} />
       <Route path="/settings/dawn-autopilot" element={<ProtectedRoute><DawnAutopilotSettings /></ProtectedRoute>} />
       <Route path="/nurture" element={<ProtectedRoute><Nurture /></ProtectedRoute>} />

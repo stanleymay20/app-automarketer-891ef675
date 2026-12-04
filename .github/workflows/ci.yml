@@ -43,3 +43,82 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
           VITE_SUPABASE_PROJECT_ID: ci-placeholder
         run: bun run build
+
+  sales-backend-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture_only
+          POSTGRES_DB: sales_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Test dispatch identity in Deno
+        run: deno test supabase/functions/_shared/dispatch-identity_test.ts supabase/functions/_shared/cost-policy_test.ts
+      - name: Validate sales migrations against disposable fixture
+        env:
+          PGPASSWORD: fixture_only
+        run: |
+          psql -h localhost -U postgres -d sales_fixture -v ON_ERROR_STOP=1 -f supabase/tests/sales-release-fixture.sql
+          psql -h localhost -U postgres -d sales_fixture -v ON_ERROR_STOP=1 -f supabase/migrations/20261204190000_sales_release_safeguards.sql
+          psql -h localhost -U postgres -d sales_fixture -v ON_ERROR_STOP=1 -f supabase/migrations/20261204193000_sales_atomic_limits_and_dispatch.sql
+          psql -h localhost -U postgres -d sales_fixture -v ON_ERROR_STOP=1 -f supabase/tests/sales-release-regression.sql
+
+  sales-edge-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check sales Edge Function entrypoints
+        run: deno check --no-lock --node-modules-dir=auto supabase/functions/prospect-action/index.ts supabase/functions/generate-proposal/index.ts supabase/functions/send-outreach/index.ts supabase/functions/autopilot-tick/index.ts supabase/functions/run-sequences/index.ts supabase/functions/conversion-webhook/index.ts supabase/functions/process-prospect-pipeline/index.ts
+      - name: Run isolated sales HTTP handler acceptance tests
+        run: deno test --no-lock --node-modules-dir=auto --allow-env supabase/tests/sales-handler_test.ts
+
+  sales-full-schema-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Replay complete migration history on network-isolated local Supabase database
+        run: bash scripts/rehearse-sales-schema.sh
+
+  chatgpt-connector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: connector
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: connector/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check managed bridge entrypoint
+        working-directory: .
+        run: deno check --no-config --node-modules-dir=none --no-lock supabase/functions/chatgpt-connector-bridge/index.ts

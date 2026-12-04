@@ -20,6 +20,7 @@ import {
   useUpdateProposal, useTransitionProposal, type Proposal, type ProposalStatus,
 } from "@/hooks/useProposals";
 import { useProspects } from "@/hooks/useProspects";
+import { CommercialAssistant } from "@/components/sales/CommercialAssistant";
 
 const STATUS_TONE: Record<ProposalStatus, string> = {
   draft: "bg-muted text-muted-foreground",
@@ -53,6 +54,9 @@ export default function Proposals() {
 
   const [rejecting, setRejecting] = useState<Proposal | null>(null);
   const [rejReason, setRejReason] = useState("");
+  const [confirming,setConfirming]=useState<{proposal:Proposal;status:"sent"|"accepted"}|null>(null);
+  const [confirmation,setConfirmation]=useState("");
+  const askConfirmation=(proposal:Proposal,status:"sent"|"accepted")=>{setConfirmation("");setConfirming({proposal,status});};
 
   const items = useMemo(() => list.data ?? [], [list.data]);
 
@@ -148,18 +152,19 @@ export default function Proposals() {
                       <p className="text-muted-foreground">{p.reasoning}</p>
                     </div>
                   )}
+                  <CommercialAssistant key={p.id+":"+p.updated_at} proposal={p}/>
                   <div className="flex flex-wrap gap-2 pt-1">
-                    <Button size="sm" variant="outline" onClick={() => openEdit(p)}>Edit</Button>
+                    {p.status === "draft" && <Button size="sm" variant="outline" onClick={() => openEdit(p)}>Edit</Button>}
                     {p.status === "draft" && (
-                      <Button size="sm" onClick={() => transition.mutate({ id: p.id, status: "sent" })}>
+                      <Button size="sm" disabled={transition.isPending || !p.proposal_value || p.proposal_value <= 0} onClick={() => askConfirmation(p,"sent")}>
                         <Send className="mr-2 h-4 w-4" /> Mark as sent
                       </Button>
                     )}
-                    {(p.status === "sent" || p.status === "viewed" || p.status === "draft") && (
+                    {(p.status === "sent" || p.status === "viewed") && (
                       <>
                         <Button size="sm" variant="outline"
                                 className="border-success/30 text-success hover:bg-success/10"
-                                onClick={() => transition.mutate({ id: p.id, status: "accepted" })}>
+                                disabled={transition.isPending || !p.proposal_value || p.proposal_value <= 0} onClick={() => askConfirmation(p,"accepted")}>
                           <CheckCircle2 className="mr-2 h-4 w-4" /> Mark accepted
                         </Button>
                         <Button size="sm" variant="outline"
@@ -187,7 +192,7 @@ export default function Proposals() {
               <Select value={genForm.prospect_id} onValueChange={(v) => setGenForm({ ...genForm, prospect_id: v })}>
                 <SelectTrigger><SelectValue placeholder="Pick a prospect" /></SelectTrigger>
                 <SelectContent>
-                  {(prospects ?? []).slice(0, 200).map((p: any) =>
+                  {(prospects ?? []).filter(p => p.category === "customer" && ["qualified","contacted","responded","meeting","proposal"].includes(p.stage)).slice(0, 200).map((p: any) =>
                     <SelectItem key={p.id} value={p.id}>
                       {p.company_name || p.name || "Untitled"}{p.opportunity_score ? ` · ${p.opportunity_score}` : ""}
                     </SelectItem>)}
@@ -205,7 +210,7 @@ export default function Proposals() {
                 placeholder="Anything from the call: pricing band, scope hints, objections..." />
             </div>
             <p className="text-xs text-muted-foreground">
-              The proposal will be saved as a draft. Nothing is sent. You can edit before sharing.
+              The selected prospect and offering context will be processed by the AI provider. The proposal is an unapproved draft. Enter the actual authorized price before recording external delivery. Nothing is sent.
             </p>
           </div>
           <DialogFooter className="gap-2">
@@ -284,6 +289,15 @@ export default function Proposals() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!confirming} onOpenChange={o => !o && setConfirming(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{confirming?.status === "accepted" ? "Record customer acceptance" : "Record external delivery"}</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">{confirming?.status === "accepted" ? "Record only an actual customer acceptance. This may mark the opportunity won; it does not prove payment." : "This records a proposal already sent outside this screen. It does not send anything."}</p>
+          <Label>Confirmation reference or evidence</Label>
+          <Textarea rows={3} value={confirmation} onChange={e=>setConfirmation(e.target.value)} placeholder="e.g. email date or signed order reference" />
+          <DialogFooter><Button variant="outline" onClick={()=>setConfirming(null)}>Cancel</Button><Button disabled={!confirmation.trim() || transition.isPending} onClick={()=>confirming && transition.mutate({id:confirming.proposal.id,status:confirming.status,evidence:confirmation},{onSuccess:()=>setConfirming(null)})}>Confirm record</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       {/* REJECT REASON */}
       <Dialog open={!!rejecting} onOpenChange={(o) => !o && setRejecting(null)}>
         <DialogContent>

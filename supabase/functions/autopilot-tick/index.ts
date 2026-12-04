@@ -1,8 +1,7 @@
 // Autopilot tick — cron/service-role only.
 // Walks every user with `autopilot_settings.enabled = true`, picks prospects
 // in `autopilot_state='queued'`, and either:
-//   - calls send-outreach (approved:true) when every gate passes, or
-//   - routes the prospect to review_required with a reason.
+//   - routes eligible prospects to review_required; never dispatches email.
 // Every decision is written to automation_audit_log (rule_version=autopilot-v1).
 import {
   adminClient,
@@ -14,12 +13,10 @@ import {
   safeJson,
 } from "../_shared/guard.ts";
 
-const RULE_VERSION = "autopilot-v1";
+const RULE_VERSION = "autopilot-review-v2";
 const HARD_DAILY_CAP = 50;
 const MAX_USERS_PER_TICK = 50;
 const MAX_PROSPECTS_PER_USER = 25;
-const SEND_OUTREACH_URL = `${Deno.env.get("SUPABASE_URL")}/functions/v1/send-outreach`;
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 type Segment = "hot" | "warm" | "nurture" | "disqualify";
 
@@ -137,31 +134,6 @@ function route(p: Prospect, s: AutopilotSettings): Routing {
   return { decision: "send", reason: "All gates passed.", rule: "auto_send_allowed" };
 }
 
-async function callSendOutreach(
-  prospectId: string,
-  subject: string,
-  body: string,
-  toAddress: string,
-): Promise<{ ok: boolean; status: number; data: any }> {
-  const res = await fetch(SEND_OUTREACH_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${SERVICE_KEY}`,
-      "x-autopilot-tick": "1",
-    },
-    body: JSON.stringify({
-      prospect_id: prospectId,
-      subject,
-      body,
-      to_address: toAddress,
-      approved: true,
-    }),
-  });
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok && !data?.error, status: res.status, data };
-}
-
 async function processUser(s: AutopilotSettings) {
   const admin = adminClient();
   const summary = { evaluated: 0, sent: 0, review_required: 0, blocked: 0, skipped: 0, failed: 0 };
@@ -200,7 +172,7 @@ async function processUser(s: AutopilotSettings) {
 
     // Stage safety net
     const stageKey = (p.pipeline_stage || p.stage || "").toLowerCase();
-    if (TERMINAL_STAGES.has(stageKey)) {
+    if (TERMINAL_STAGES.has(stageKey) || TERMINAL_STAGES.has((p.stage||"").toLowerCase())) {
       summary.skipped++;
       await audit(s.user_id, p.id, "autopilot_skipped", { rule: "terminal_stage", stage: stageKey });
       continue;
@@ -222,7 +194,7 @@ async function processUser(s: AutopilotSettings) {
         autopilot_state: "blocked",
         review_status: "rejected",
         review_reason: decision.reason.slice(0, 500),
-      }).eq("id", p.id);
+      }).eq("id", p.id).eq("user_id",s.user_id).eq("autopilot_state","queued");
       summary.blocked++;
       await audit(s.user_id, p.id, "autopilot_blocked", baseDetails);
       continue;
@@ -239,79 +211,24 @@ async function processUser(s: AutopilotSettings) {
         autopilot_state: "review_required",
         review_status: "pending",
         review_reason: decision.reason.slice(0, 500),
-      }).eq("id", p.id);
+      }).eq("id", p.id).eq("user_id",s.user_id).eq("autopilot_state","queued");
       summary.review_required++;
       await audit(s.user_id, p.id, "autopilot_routed_to_review", baseDetails);
       continue;
     }
 
-    // SEND path -- enforce cap one more time
-    if (sentToday >= dailyCap) {
-      summary.skipped++;
-      await audit(s.user_id, p.id, "autopilot_skipped", { ...baseDetails, rule: "daily_cap_reached" });
-      continue;
-    }
+    // Scheduled workers cannot manufacture per-message human approval.
+    const {data:updated,error:routeErr}=await admin.from("prospects").update({
+      autopilot_state:"review_required",review_status:"pending",
+      review_reason:"Eligible for outreach; explicit human send approval required.",
+      review_draft_subject:p.review_draft_subject?.trim()||defaultSubject(p),
+      review_draft_body:p.review_draft_body?.trim()||defaultBody(p)
+    }).eq("id",p.id).eq("user_id",s.user_id).eq("autopilot_state","queued").eq("stage",p.stage).select("id").maybeSingle();
+    if(routeErr){summary.failed++;continue;}
+    if(!updated){summary.skipped++;continue;}
+    summary.review_required++;
+    await audit(s.user_id,p.id,"autopilot_routed_to_review",{...baseDetails,rule:"explicit_human_send_required"});
 
-    const subject = (p.review_draft_subject?.trim()) || defaultSubject(p);
-    const body = (p.review_draft_body?.trim()) || defaultBody(p);
-
-    // Idempotency lock: claim the prospect first by flipping autopilot_state.
-    // Only one tick can win this update.
-    const { data: claimed, error: claimErr } = await admin
-      .from("prospects")
-      .update({ autopilot_state: "sending" })
-      .eq("id", p.id)
-      .eq("autopilot_state", "queued")
-      .select("id")
-      .maybeSingle();
-    if (claimErr || !claimed) {
-      summary.skipped++;
-      continue;
-    }
-
-    try {
-      const res = await callSendOutreach(p.id, subject, body, p.contact_email!);
-      if (!res.ok) {
-        await admin.from("prospects").update({
-          autopilot_state: "queued", // release the claim for the next tick
-          review_reason: `Auto-send failed: ${(res.data?.error || res.status).toString().slice(0, 200)}`,
-        }).eq("id", p.id);
-        summary.failed++;
-        await audit(s.user_id, p.id, "autopilot_send_failed", {
-          ...baseDetails,
-          subject,
-          body_snippet: body.slice(0, 200),
-          error: res.data?.error ?? `HTTP ${res.status}`,
-        });
-        continue;
-      }
-
-      await admin.from("prospects").update({
-        autopilot_state: "auto_sent",
-        review_status: "approved",
-      }).eq("id", p.id);
-      sentToday++;
-      await admin.from("autopilot_settings")
-        .update({ sent_today: sentToday, sent_today_date: todayISO() })
-        .eq("user_id", s.user_id);
-      summary.sent++;
-      await audit(s.user_id, p.id, "autopilot_sent", {
-        ...baseDetails,
-        subject,
-        body_snippet: body.slice(0, 200),
-        message_id: res.data?.message_id ?? null,
-      });
-
-      if (sentToday >= dailyCap) break;
-    } catch (e) {
-      await admin.from("prospects").update({ autopilot_state: "queued" }).eq("id", p.id);
-      summary.failed++;
-      await audit(s.user_id, p.id, "autopilot_send_failed", {
-        ...baseDetails,
-        subject,
-        error: (e as Error).message,
-      });
-    }
   }
 
   return summary;

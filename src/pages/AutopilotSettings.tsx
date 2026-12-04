@@ -112,7 +112,7 @@ export default function AutopilotSettings() {
         <header className="space-y-2">
           <h1 className="text-2xl font-bold tracking-tight">Autopilot</h1>
           <p className="text-sm text-muted-foreground">
-            Let the system send outreach automatically when a prospect clears your rules. Everything stays off until you turn it on, and nothing is sent from this page.
+            Scheduled prospect assessment is review-only. Eligible prospects are routed for explicit human approval; no automatic sales emails are sent by this worker.
           </p>
         </header>
 
@@ -122,10 +122,10 @@ export default function AutopilotSettings() {
           <AlertDescription className="text-sm">
             <ul className="ml-4 list-disc space-y-1">
               <li>Autopilot is <strong>off by default</strong>. Saving settings never sends a message.</li>
-              <li>Hard daily limit of {HARD_DAILY_CAP} sends per user, regardless of what you configure.</li>
+              <li>Configured thresholds are retained for review eligibility, not permission to dispatch.</li>
               <li>Prospects in <em>approval-required</em> segments always go to your review queue first.</li>
               <li>Any inbound reply instantly pauses scheduled follow-ups.</li>
-              <li>Every auto-send is recorded in the Automation Audit Log.</li>
+              <li>Scheduled review decisions are recorded in the Automation Audit Log.</li>
             </ul>
           </AlertDescription>
         </Alert>
@@ -135,7 +135,7 @@ export default function AutopilotSettings() {
             <div className="space-y-1">
               <CardTitle className="text-lg">Master switch</CardTitle>
               <CardDescription>
-                When off, every outreach requires manual approval. Turning it on does not send anything until a prospect matches all rules below.
+                When enabled, scheduled assessment routes eligible prospects to review. Explicit manual send approval and consent remain required.
               </CardDescription>
             </div>
             <Switch
@@ -151,7 +151,7 @@ export default function AutopilotSettings() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Thresholds</CardTitle>
-            <CardDescription>A prospect must clear every rule to qualify for auto-send.</CardDescription>
+            <CardDescription>Thresholds determine eligibility for scheduled review.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="space-y-2">
@@ -174,7 +174,7 @@ export default function AutopilotSettings() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="cap">Daily send cap</Label>
+                <Label htmlFor="cap">Configured legacy send cap</Label>
                 <Input
                   id="cap"
                   type="number"
@@ -183,7 +183,7 @@ export default function AutopilotSettings() {
                   value={draft.daily_send_cap}
                   onChange={(e) => patch({ daily_send_cap: Math.min(HARD_DAILY_CAP, Math.max(0, Number(e.target.value) || 0)) })}
                 />
-                <p className="text-xs text-muted-foreground">Max auto-sends per day. Hard ceiling: {HARD_DAILY_CAP}.</p>
+                <p className="text-xs text-muted-foreground">Legacy configuration; scheduled dispatch is disabled.</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="value">Max auto value (€)</Label>
@@ -204,12 +204,12 @@ export default function AutopilotSettings() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Segments</CardTitle>
-            <CardDescription>Pick which segments can auto-send, and which must always be approved.</CardDescription>
+            <CardDescription>Configure segment eligibility for review; every dispatch requires explicit human approval.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <SegmentList
-              title="Auto-send allowed"
-              hint="Prospects in these segments may auto-send if they pass the thresholds above."
+              title="Eligible for scheduled review"
+              hint="Prospects in these segments may be routed to review if eligible."
               value={draft.allowed_segments}
               onToggle={(s) => toggleSeg("allowed_segments", s)}
             />
@@ -239,12 +239,12 @@ export default function AutopilotSettings() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-3">
-              <PreviewStat icon={<Zap className="h-4 w-4 text-primary" />} label="Would auto-send" value={preview.capped} suffix={preview.cappedOverflow > 0 ? `(+${preview.cappedOverflow} held by daily cap)` : undefined} tone="primary" />
+              <PreviewStat icon={<Zap className="h-4 w-4 text-primary" />} label="Eligible under legacy thresholds" value={preview.capped} suffix={preview.cappedOverflow > 0 ? `(+${preview.cappedOverflow} held by daily cap)` : undefined} tone="primary" />
               <PreviewStat icon={<Eye className="h-4 w-4 text-amber-600" />} label="Require review" value={preview.review} />
               <PreviewStat icon={<PauseCircle className="h-4 w-4 text-muted-foreground" />} label="Skipped" value={preview.skip} />
             </div>
             <div className="text-xs text-muted-foreground">
-              Sent today: {preview.sentToday}/{draft.daily_send_cap}
+              Historical send count: {preview.sentToday}/{draft.daily_send_cap}
             </div>
             {Object.keys(preview.reasons).length > 0 && (
               <div className="space-y-1">

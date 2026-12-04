@@ -1,3 +1,4 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 // Orchestrate enrich -> qualify -> estimate value for a single prospect or a
 // small batch belonging to the authenticated user. NO autopilot, NO sending,
 // NO review queue. Sets routing hint `autopilot_state` for later phases.
@@ -5,7 +6,7 @@ import {
   handlePreflight,
   requireUser,
   adminClient,
-  checkRateLimit,
+  checkSalesRateLimit,
   errorResponse,
   jsonResponse,
   safeJson,
@@ -37,7 +38,7 @@ async function callStep(step: Step, prospectId: string, authHeader: string): Pro
     const text = await r.text();
     let data: any = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text.slice(0, 500) }; }
-    if (!r.ok) {
+    if (!r.ok || data?.error || data?.ok === false) {
       return { step, ok: false, status: r.status, error: data?.error || `HTTP ${r.status}`, data };
     }
     return { step, ok: true, status: r.status, data };
@@ -87,6 +88,7 @@ async function processOne(
   userId: string,
   authHeader: string,
   admin: ReturnType<typeof adminClient>,
+  reviewOnly: boolean,
 ): Promise<PerProspect> {
   const steps: StepResult[] = [];
   for (const step of STEPS) {
@@ -99,7 +101,7 @@ async function processOne(
   const { data: latest, error: pErr } = await admin
     .from("prospects")
     .select(
-      "enrichment_confidence,opportunity_score,opportunity_confidence,segment,expected_value,expected_value_confidence,value_currency,autopilot_state",
+      "enrichment_confidence,opportunity_score,opportunity_confidence,segment,expected_value,expected_value_confidence,value_currency,autopilot_state,review_status,stage,category",
     )
     .eq("id", prospectId)
     .eq("user_id", userId)
@@ -119,7 +121,8 @@ async function processOne(
   const evStep = steps.find((s) => s.step === "estimate-prospect-value");
   const reviewWorthy = !!evStep?.data?.review_worthy;
 
-  const routing = deriveRoutingState({
+  const anyFailed = steps.some((s) => !s.ok);
+  const routing = reviewOnly || anyFailed ? "review_required" : deriveRoutingState({
     opportunity_score: latest.opportunity_score,
     opportunity_confidence: latest.opportunity_confidence,
     expected_value: latest.expected_value,
@@ -130,16 +133,20 @@ async function processOne(
   // Only persist routing hint if the prospect isn't already in a downstream
   // human-managed state (paused/done/sent etc.). We only set queued/review_required/idle.
   const currentState = (latest as any).autopilot_state as string | null;
-  const HUMAN_STATES = new Set(["paused", "sending", "sent", "done", "opted_out"]);
-  if (!currentState || !HUMAN_STATES.has(currentState)) {
-    await admin
-      .from("prospects")
-      .update({ autopilot_state: routing })
-      .eq("id", prospectId)
-      .eq("user_id", userId);
+  const HUMAN_STATES = new Set(["paused", "sending", "sent", "auto_sent", "done", "opted_out", "blocked"]);
+  const earlyStage = ["new", "saved", "qualified"].includes(latest.stage ?? "");
+  if ((!currentState || !HUMAN_STATES.has(currentState)) && earlyStage && latest.review_status !== "rejected" && (!reviewOnly || (latest.category === "customer" && currentState !== "queued"))) {
+    const changes = routing === "review_required"
+      ? { autopilot_state: routing, review_status: "pending", review_reason: anyFailed ? "Qualification incomplete; inspect failed steps." : "Review required before outreach." }
+      : { autopilot_state: routing };
+    let update = admin.from("prospects").update(changes).eq("id", prospectId).eq("user_id", userId).eq("stage", latest.stage);
+    update = currentState == null ? update.is("autopilot_state", null) : update.eq("autopilot_state", currentState);
+    update = latest.review_status == null ? update.is("review_status", null) : update.eq("review_status", latest.review_status);
+    const { data: routed, error: routeError } = await update.select("id").maybeSingle();
+    if (routeError || !routed) return { prospect_id: prospectId, ok: false, steps, routing: null, summary: {}, error: routeError?.message ?? "Prospect state changed during research; refresh and review." };
+  } else {
+    return { prospect_id: prospectId, ok: false, steps, routing: null, summary: {}, error: "Prospect no longer eligible for routing." };
   }
-
-  const anyFailed = steps.some((s) => !s.ok);
 
   return {
     prospect_id: prospectId,
@@ -163,13 +170,14 @@ async function processOne(
 }
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   const pre = handlePreflight(req);
   if (pre) return pre;
 
   const auth = await requireUser(req);
   if (auth instanceof Response) return auth;
 
-  const rl = await checkRateLimit(auth.id, "process-prospect-pipeline", 10, 60);
+  const rl = await checkSalesRateLimit(auth.id, "process-prospect-pipeline", 10, 60);
   if (rl) return rl;
 
   const body = await safeJson<{
@@ -177,6 +185,7 @@ Deno.serve(async (req) => {
     app_id?: string;
     limit?: number;
     mode?: "single" | "batch";
+    review_only?: boolean;
   }>(req);
 
   const mode: "single" | "batch" =
@@ -186,6 +195,7 @@ Deno.serve(async (req) => {
         ? "single"
         : "batch";
 
+  const reviewOnly = body.review_only === true;
   const limit = Math.max(1, Math.min(25, Number(body.limit ?? 10) || 10));
   const authHeader = req.headers.get("Authorization") ?? "";
   const admin = adminClient();
@@ -196,17 +206,19 @@ Deno.serve(async (req) => {
     if (!body.prospect_id) return errorResponse("prospect_id required in single mode", 400);
     const { data: p, error: e } = await admin
       .from("prospects")
-      .select("id")
+      .select("id,category,stage,autopilot_state,review_status")
       .eq("id", body.prospect_id)
       .eq("user_id", auth.id)
       .maybeSingle();
     if (e) return errorResponse(`lookup failed: ${e.message}`, 500);
     if (!p) return errorResponse("Prospect not found", 404);
+    if (reviewOnly && (p.autopilot_state === "queued" || p.category !== "customer" || !["new", "saved", "qualified"].includes(p.stage ?? "") || ["paused", "sending", "sent", "auto_sent", "done", "opted_out", "blocked"].includes(p.autopilot_state ?? "") || p.review_status === "rejected")) return errorResponse("Prospect is not eligible for sales review", 409);
     targets = [p.id];
   } else {
+    if (reviewOnly) return errorResponse("review_only requires a single prospect", 400);
     let q = admin
       .from("prospects")
-      .select("id,enriched_at,opportunity_score,expected_value,autopilot_state,discovered_at,created_at")
+      .select("id,enriched_at,opportunity_score,expected_value,autopilot_state,created_at")
       .eq("user_id", auth.id)
       .or("enriched_at.is.null,opportunity_score.is.null,expected_value.is.null")
       .order("created_at", { ascending: false })
@@ -235,7 +247,7 @@ Deno.serve(async (req) => {
   const results: PerProspect[] = [];
   for (const id of targets) {
     // Sequential to respect downstream per-user AI rate limits.
-    const r = await processOne(id, auth.id, authHeader, admin);
+    const r = await processOne(id, auth.id, authHeader, admin, reviewOnly);
     results.push(r);
   }
 
@@ -255,7 +267,7 @@ Deno.serve(async (req) => {
       action_type: "prospect_pipeline_processed",
       entity_type: "prospect",
       entity_id: mode === "single" ? targets[0] : null,
-      metadata: {
+      details: {
         rule_version: RULE_VERSION,
         mode,
         app_id: body.app_id ?? null,

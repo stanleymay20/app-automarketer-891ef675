@@ -1,0 +1,6 @@
+# Phase 4 — negotiation and closing controls
+- Negotiation preparation on sent/viewed proposals: deterministic counteroffer assessment against operator-entered floor and current proposal amount. The confidential numeric floor is not sent to AI. AI supplies private clarification and scope options; no commercial commitments or price changes.
+- Accepted proposals with acceptance evidence support a single manual receipt attestation with reference, currency, amount and optimistic update check. This is not a payment ledger, provider confirmation, invoice, or money collection. Partial receipts are not accumulated; reconcile externally. No payment details beyond a reference should be entered.
+- Revenue dashboard groups recorded conversion amounts by currency, labels them unverified cash, and calculates converted lead rate using unique matching leads.
+- Existing conversion webhook has replay/idempotency and cross-offering attribution risks; do not connect real payment providers until these are resolved. Database-level workflow authorization and immutable receipt ledger remain release blockers.
+- No new dependencies, paid infrastructure, external communications, deployment or funds movement. Existing AI quota may be consumed when invoked.

@@ -1,3 +1,4 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 // Qualify a prospect: scores ICP fit, buying signal, urgency, reachability,
 // computes weighted opportunity score + segment, writes back to prospects row,
 // and logs to automation_audit_log. NO sending, NO review queue (yet).
@@ -56,6 +57,7 @@ interface QualJson {
 }
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   const pre = handlePreflight(req);
   if (pre) return pre;
 

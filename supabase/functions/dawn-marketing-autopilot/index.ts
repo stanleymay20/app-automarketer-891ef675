@@ -1,3 +1,4 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 // Dawn Marketing Autopilot — orchestrates a full morning marketing cycle.
 // Cron/service-role only. Resumable, idempotent per user/day, modular.
 // Every module runs in isolation; failures are recorded but don't abort the run.
@@ -417,6 +418,7 @@ async function computeBudgetRecommendation(admin: any, userId: string) {
 }
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   const pf = handlePreflight(req); if (pf) return pf;
   const cronCheck = requireCron(req); if (cronCheck) return cronCheck;
 

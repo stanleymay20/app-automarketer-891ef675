@@ -1,7 +1,9 @@
+import { enforceMeteredOperation } from "../_shared/cost-policy.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, requireUser, checkRateLimit, errorResponse } from "../_shared/guard.ts";
 
 Deno.serve(async (req) => {
+  if(req.method!=="OPTIONS"){const denied=enforceMeteredOperation();if(denied)return denied;}
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }

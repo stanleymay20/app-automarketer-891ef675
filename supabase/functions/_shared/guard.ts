@@ -74,7 +74,7 @@ export function requireCron(req: Request): Response | null {
   const authHeader = req.headers.get("Authorization") ?? "";
   if (authHeader.startsWith("Bearer ")) {
     const token = authHeader.slice("Bearer ".length);
-    if (timingSafeEqual(token, SUPABASE_SERVICE_ROLE_KEY)) return null;
+    if (SUPABASE_SERVICE_ROLE_KEY && token && timingSafeEqual(token, SUPABASE_SERVICE_ROLE_KEY)) return null;
   }
   return errorResponse("Unauthorized: cron/service caller required", 401);
 }
@@ -146,4 +146,13 @@ export async function safeJson<T = Record<string, unknown>>(req: Request): Promi
   } catch {
     return {} as T;
   }
+}
+
+/** Atomic, fail-closed sales-specific quota; requires release migration. */
+export async function checkSalesRateLimit(userId:string,action:string,maxCalls:number,windowSeconds=60):Promise<Response|null>{
+ try{
+  const {data,error}=await adminClient().rpc("consume_sales_rate_limit",{p_user:userId,p_action:action,p_max:maxCalls,p_window:windowSeconds});
+  if(error||typeof data!=="boolean")return errorResponse("Sales rate limiter unavailable",503);
+  return data?null:errorResponse("Sales rate limit exceeded",429);
+ }catch{return errorResponse("Sales rate limiter unavailable",503);}
 }

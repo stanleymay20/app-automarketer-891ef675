@@ -19,6 +19,9 @@ import {
 } from "@/hooks/useMeetings";
 import { useProspects } from "@/hooks/useProspects";
 import { useApps } from "@/hooks/useApps";
+import { usePrepareSalesMeeting } from "@/hooks/usePrepareSalesMeeting";
+import { meetingCalendar } from "@/lib/sales-execution";
+import { useToast } from "@/hooks/use-toast";
 
 const STATUS_TONE: Record<string, string> = {
   scheduled: "bg-info/10 text-info border-info/20",
@@ -61,6 +64,15 @@ export default function Meetings() {
   const [statusFilter, setStatusFilter] = useState<"all" | "scheduled" | "completed">("all");
   const meetings = useMeetings({ status: statusFilter as any });
   const create = useCreateMeeting();
+  const prepare = usePrepareSalesMeeting();
+  const { toast } = useToast();
+  function downloadCalendar(m: Meeting) {
+    try {
+      const url = URL.createObjectURL(new Blob([meetingCalendar(m)], {type:"text/calendar;charset=utf-8"}));
+      const a = document.createElement("a"); a.href=url; a.download="sales-meeting.ics"; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { toast({title:"Export failed",description:(e as Error).message,variant:"destructive"}); }
+  }
   const update = useUpdateMeeting();
   const recordOutcome = useRecordMeetingOutcome();
   const { data: prospects } = useProspects();
@@ -95,7 +107,7 @@ export default function Meetings() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Meetings</h1>
             <p className="text-sm text-muted-foreground">
-              Track conversations and convert them into next steps. Manual entry today; calendar sync coming next.
+              Track conversations, prepare AI-assisted discovery and demos, and export appointments to your calendar. External calendar availability is not checked.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -151,6 +163,20 @@ export default function Meetings() {
                       <p className="whitespace-pre-wrap text-muted-foreground">{m.notes}</p>
                     </div>
                   )}
+                  {m.status === "scheduled" && <div className="space-y-2 rounded-md border p-3">
+                    <p className="text-xs text-muted-foreground">Calendar export is an appointment record, not an invitation. AI preparation shares this meeting's notes, prospect and offering context with the configured provider.</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" onClick={() => downloadCalendar(m)}>Export calendar event</Button>
+                      {m.prospect_id && (prospects ?? []).some(p => p.id === m.prospect_id && p.category === "customer") && <Button size="sm" variant="outline" disabled={prepare.isPending} onClick={() => prepare.mutate({meeting_id:m.id,prospect_id:m.prospect_id!})}>{prepare.isPending && prepare.variables?.meeting_id === m.id ? "Preparing…" : "Prepare discovery / demo with AI"}</Button>}
+                    </div>
+                    {prepare.isError && prepare.variables?.meeting_id === m.id && <p role="alert" className="text-sm text-destructive">Preparation failed. Please retry.</p>}
+                    {prepare.data?.meeting_id === m.id && <div className="space-y-2 text-sm" role="status">
+                      <p><strong>Objective:</strong> {prepare.data.brief.objective}</p>
+                      {([["Discovery questions",prepare.data.brief.questions],["Demo plan",prepare.data.brief.demo_steps],["Risks and unknowns",prepare.data.brief.risks]] as const).map(([label,entries]) => <div key={label}><p className="font-medium">{label}</p><ul className="list-disc pl-5">{entries.map((entry,i) => <li key={i}>{entry}</li>)}</ul></div>)}
+                      <p><strong>Suggested next step:</strong> {prepare.data.brief.next_step}</p>
+                      <p className="text-xs text-muted-foreground">Review before use. This has not been sent to the customer.</p>
+                    </div>}
+                  </div>}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     {m.meeting_url && (
                       <a className="inline-flex items-center gap-1 text-sm text-info hover:underline"
@@ -244,7 +270,7 @@ export default function Meetings() {
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setDialog(null)}>Cancel</Button>
-            <Button disabled={create.isPending || !form.title.trim()}
+            <Button disabled={create.isPending || !form.title.trim() || !Number.isFinite(Date.parse(form.scheduled_at)) || !Number.isInteger(form.duration_minutes) || form.duration_minutes < 5 || form.duration_minutes > 480}
               onClick={() => create.mutate(
                 {
                   ...form,

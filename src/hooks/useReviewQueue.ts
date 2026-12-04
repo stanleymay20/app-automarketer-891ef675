@@ -4,10 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
+import { outreachBlock } from "../../supabase/functions/_shared/outreach-safety";
 
 export interface ReviewProspect {
   id: string;
   user_id: string;
+  stage: string;
+  pipeline_stage: string;
+  status: string;
   app_id: string | null;
   name: string | null;
   company_name: string | null;
@@ -36,7 +40,7 @@ export interface ReviewProspect {
   review_draft_body: string | null;
 }
 
-/** All prospects that need a human eye: pending review OR routed to review_required. */
+/** Pending and approved-for-review prospects; restricted records are never sent. */
 export function useReviewQueue(appId?: string) {
   const { user } = useAuth();
   return useQuery({
@@ -47,7 +51,7 @@ export function useReviewQueue(appId?: string) {
       let q = (supabase as any)
         .from("prospects")
         .select(
-          "id,user_id,app_id,name,company_name,contact_email,linkedin_url,segment,segment_reason,opportunity_score,opportunity_confidence,expected_value,expected_value_confidence,value_currency,value_reasoning,review_status,review_reason,autopilot_state,icp_fit_evidence,buying_signal_evidence,urgency_evidence,reachability_evidence,icp_fit_reasoning,buying_signal_reasoning,enriched_at,updated_at,review_draft_subject,review_draft_body",
+          "id,user_id,app_id,stage,pipeline_stage,status,name,company_name,contact_email,linkedin_url,segment,segment_reason,opportunity_score,opportunity_confidence,expected_value,expected_value_confidence,value_currency,value_reasoning,review_status,review_reason,autopilot_state,icp_fit_evidence,buying_signal_evidence,urgency_evidence,reachability_evidence,icp_fit_reasoning,buying_signal_reasoning,enriched_at,updated_at,review_draft_subject,review_draft_body",
         )
         .eq("user_id", user.id)
         .or("review_status.eq.pending,autopilot_state.eq.review_required")
@@ -101,6 +105,16 @@ async function writeAudit(
   }
 }
 
+async function approveReviewRecord(prospectId:string,userId:string){
+  const {data:current,error:readError}=await supabase.from("prospects")
+    .select("id,stage,pipeline_stage,status,autopilot_state,review_status,updated_at")
+    .eq("id",prospectId).eq("user_id",userId).maybeSingle();
+  if(readError||!current||outreachBlock(current)||["won","lost"].includes(current.stage)||!["review_required","queued"].includes(current.autopilot_state??""))throw new Error("Prospect is no longer eligible for review");
+  const {data,error}=await supabase.from("prospects").update({
+    review_status:"approved",review_decided_at:new Date().toISOString(),review_decided_by:userId,autopilot_state:"review_required"
+  }).eq("id",prospectId).eq("user_id",userId).eq("updated_at",current.updated_at).select("id").maybeSingle();
+  if(error||!data)throw new Error("Prospect changed; refresh before approving");
+}
 export function useApproveProspect() {
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -108,18 +122,7 @@ export function useApproveProspect() {
   return useMutation({
     mutationFn: async (prospect_id: string) => {
       if (!user) throw new Error("Not authenticated");
-      const nowIso = new Date().toISOString();
-      const { error } = await supabase
-        .from("prospects")
-        .update({
-          review_status: "approved",
-          review_decided_at: nowIso,
-          review_decided_by: user.id,
-          autopilot_state: "queued",
-        })
-        .eq("id", prospect_id)
-        .eq("user_id", user.id);
-      if (error) throw error;
+      await approveReviewRecord(prospect_id,user.id);
       await writeAudit(prospect_id, user.id, "prospect_review_approved", { decision: "approve_only" });
       return { prospect_id };
     },
@@ -127,7 +130,7 @@ export function useApproveProspect() {
       qc.invalidateQueries({ queryKey: ["review-queue"] });
       qc.invalidateQueries({ queryKey: ["review-queue-count"] });
       qc.invalidateQueries({ queryKey: ["prospects"] });
-      toast({ title: "Approved", description: "Prospect queued for outreach." });
+      toast({ title: "Approved", description: "Review recorded. A separate explicit send is required." });
     },
     onError: (e: Error) => {
       toast({ title: "Approve failed", description: e.message, variant: "destructive" });
@@ -193,23 +196,11 @@ export function useApproveAndSendProspect() {
         throw new Error("Subject and a message body are required.");
       }
 
-      // 1) Mark approved first (idempotent if user re-clicks).
-      const nowIso = new Date().toISOString();
-      const { error: upErr } = await supabase
-        .from("prospects")
-        .update({
-          review_status: "approved",
-          review_decided_at: nowIso,
-          review_decided_by: user.id,
-          autopilot_state: "queued",
-        })
-        .eq("id", prospect_id)
-        .eq("user_id", user.id);
-      if (upErr) throw upErr;
+      await approveReviewRecord(prospect_id,user.id);
 
       // 2) Try send-outreach. If function missing / not configured, soft-fail
       //    so the user still sees the approval succeeded.
-      let sendResult: { status?: string; message_id?: string; note?: string } | null = null;
+      let sendResult: { status?: string; message_id?: string; provider_message_id?: string; note?: string } | null = null;
       let sendError: string | null = null;
       try {
         const { data, error } = await supabase.functions.invoke("send-outreach", {
@@ -217,7 +208,8 @@ export function useApproveAndSendProspect() {
         });
         if (error) throw error;
         if ((data as any)?.error) throw new Error((data as any).error);
-        sendResult = data as any;
+        sendResult = data as typeof sendResult;
+        if(!data || data.status!=="sent" || !data.provider_message_id) throw new Error("No confirmed provider receipt");
       } catch (e: any) {
         sendError = e?.message || "Sender unavailable";
       }
@@ -239,7 +231,7 @@ export function useApproveAndSendProspect() {
       if (sendError) {
         toast({
           title: "Approved · send unavailable",
-          description: `Approved, but the sender failed: ${sendError}. The prospect is queued so you can retry.`,
+          description: `No confirmed send: ${sendError}. Check the dispatch record before any retry.`,
           variant: "destructive",
         });
         return;
@@ -252,7 +244,7 @@ export function useApproveAndSendProspect() {
         });
         return;
       }
-      toast({ title: "Approved & sent", description: "Outreach email dispatched." });
+      if(sendResult?.status==="sent"&&sendResult.provider_message_id){toast({ title: "Provider accepted email", description: "Delivery to the recipient is not yet verified." });}else{toast({title:"Send unconfirmed",description:"Reconcile dispatch evidence before retrying.",variant:"destructive"});}
     },
     onError: (e: Error) => {
       toast({ title: "Approve & send failed", description: e.message, variant: "destructive" });
