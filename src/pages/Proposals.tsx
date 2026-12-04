@@ -20,6 +20,7 @@ import {
   useUpdateProposal, useTransitionProposal, type Proposal, type ProposalStatus,
 } from "@/hooks/useProposals";
 import { useProspects } from "@/hooks/useProspects";
+import { CommercialAssistant } from "@/components/sales/CommercialAssistant";
 
 const STATUS_TONE: Record<ProposalStatus, string> = {
   draft: "bg-muted text-muted-foreground",
@@ -151,6 +152,7 @@ export default function Proposals() {
                       <p className="text-muted-foreground">{p.reasoning}</p>
                     </div>
                   )}
+                  <CommercialAssistant key={p.id+":"+p.updated_at} proposal={p}/>
                   <div className="flex flex-wrap gap-2 pt-1">
                     {p.status === "draft" && <Button size="sm" variant="outline" onClick={() => openEdit(p)}>Edit</Button>}
                     {p.status === "draft" && (
