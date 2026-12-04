@@ -1,6 +1,6 @@
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { checkRateLimit } from "../_shared/guard.ts";
+import { checkSalesRateLimit } from "../_shared/guard.ts";
 import { parseMeetingBrief } from "../_shared/sales-execution.ts";
 import { validateSuccessRecord, readSuccessRecord, successTasks, parseSuccessPlan } from "../_shared/customer-success.ts";
 import { assessCounteroffer, makePaymentAttestation, normalizeCurrency, parseNegotiationBrief } from "../_shared/negotiation.ts";
@@ -99,7 +99,7 @@ Deno.serve(async (req) => {
         if(saveErr||!updated)throw new Error("Record changed; refresh and retry");
         result={ok:true,proposal_id:proposal.id,record,updated_at:updated.updated_at};
       }else{
-        const rateLimit=await checkRateLimit(user.id,"prepare-success-plan",6,60);if(rateLimit)return rateLimit;
+        const rateLimit=await checkSalesRateLimit(user.id,"prepare-success-plan",6,60);if(rateLimit)return rateLimit;
         if(["opted_out","blocked","paused"].includes(prospect.autopilot_state??"")||prospect.review_status==="rejected"||prospect.stage==="lost")throw new Error("Customer contact is restricted; review the CRM before planning communications");
         const record=readSuccessRecord(proposal.evidence?.customer_success_v1);
         if(!record)throw new Error("Save customer evidence before creating an AI plan");
@@ -128,7 +128,7 @@ Deno.serve(async (req) => {
         if(saveErr||!updated)throw new Error("Proposal changed; reload before recording receipt");
         result={ok:true,proposal_id:proposal.id,payment};
       }else{
-        const rateLimit=await checkRateLimit(user.id,"prepare-negotiation",6,60);if(rateLimit)return rateLimit;
+        const rateLimit=await checkSalesRateLimit(user.id,"prepare-negotiation",6,60);if(rateLimit)return rateLimit;
         if(!["sent","viewed"].includes(proposal.status)||["blocked","paused","opted_out","done"].includes(prospect.autopilot_state??"")||["won","lost"].includes(prospect.stage??"")||prospect.review_status==="rejected")throw new Error("Proposal is not eligible for negotiation");
         const request=typeof body.customer_request==="string"?body.customer_request.trim().slice(0,2500):"";
         if(!request||obviousOptOut(request))throw new Error("Provide an active customer request; stop-contact requests must not be negotiated");
@@ -141,7 +141,7 @@ Deno.serve(async (req) => {
         result={ok:true,proposal_id:proposal.id,assessment,brief:parseNegotiationBrief(raw)};
       }
     } else if (action === "prepare_meeting") {
-      const rateLimit = await checkRateLimit(user.id, "prepare-meeting", 6, 60);
+      const rateLimit = await checkSalesRateLimit(user.id, "prepare-meeting", 6, 60);
       if (rateLimit) return rateLimit;
       if (typeof body.meeting_id !== "string" || prospect.category !== "customer") throw new Error("Customer meeting required");
       const { data: meeting, error: meetingErr } = await admin.from("meetings")
@@ -156,7 +156,7 @@ Deno.serve(async (req) => {
         JSON.stringify({ product: app ?? {}, prospect: {name:prospect.name,contact_name:prospect.contact_name,role:prospect.contact_role,evidence:String(prospect.evidence_summary ?? "").slice(0,1800)}, meeting: {title:meeting.title,type:meeting.meeting_type,agenda:String(meeting.agenda ?? "").slice(0,2000),notes:String(meeting.notes ?? "").slice(0,2000)} }));
       result = {ok:true,meeting_id:meeting.id,brief:parseMeetingBrief(raw)};
     } else if (action === "analyze_reply") {
-      const rateLimit = await checkRateLimit(user.id, "analyze-reply", 8, 60);
+      const rateLimit = await checkSalesRateLimit(user.id, "analyze-reply", 8, 60);
       if (rateLimit) return rateLimit;
       if (typeof body.reply_id !== "string" || prospect.category !== "customer") {
         return new Response(JSON.stringify({ error: "Customer reply required" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });

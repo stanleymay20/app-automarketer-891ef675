@@ -147,3 +147,12 @@ export async function safeJson<T = Record<string, unknown>>(req: Request): Promi
     return {} as T;
   }
 }
+
+/** Atomic, fail-closed sales-specific quota; requires release migration. */
+export async function checkSalesRateLimit(userId:string,action:string,maxCalls:number,windowSeconds=60):Promise<Response|null>{
+ try{
+  const {data,error}=await adminClient().rpc("consume_sales_rate_limit",{p_user:userId,p_action:action,p_max:maxCalls,p_window:windowSeconds});
+  if(error||typeof data!=="boolean")return errorResponse("Sales rate limiter unavailable",503);
+  return data?null:errorResponse("Sales rate limit exceeded",429);
+ }catch{return errorResponse("Sales rate limiter unavailable",503);}
+}

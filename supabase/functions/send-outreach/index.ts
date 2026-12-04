@@ -3,6 +3,8 @@
 // Auth required; ownership of the prospect is verified. Tokens stay server-side.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.7";
 import { outreachBlock,normalizeRecipient,escapeLike,canDispatch } from "../_shared/outreach-safety.ts";
+import { dispatchFingerprint,replayDisposition } from "../_shared/dispatch-identity.ts";
+import { checkSalesRateLimit } from "../_shared/guard.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -84,7 +86,9 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Pre-insert: if not approved -> pending_approval (NO send). Otherwise queued.
+    const fingerprint=approved?await dispatchFingerprint(userId,prospect_id,toAddress,subject,text,sequence_step_id):null;
+    if(approved){const limited=await checkSalesRateLimit(userId,"send-outreach",10,60);if(limited)return limited;}
+    // Unique dispatch identity is claimed before any provider request.
     const initialStatus = approved ? "queued" : "pending_approval";
     const { data: queued, error: qErr } = await admin.from("prospect_messages").insert({
       user_id: userId,
@@ -96,10 +100,19 @@ Deno.serve(async (req) => {
       to_address: toAddress,
       provider: "resend",
       status: initialStatus,
+      dispatch_fingerprint:fingerprint,
       sequence_id: sequence_id || null,
       sequence_step_id: sequence_step_id || null,
     }).select().single();
-    if (qErr) throw qErr;
+    if(qErr){
+      if(qErr.code==="23505"&&fingerprint){
+        const {data:existing,error:lookupErr}=await admin.from("prospect_messages").select("id,status,provider_message_id,sent_at").eq("user_id",userId).eq("dispatch_fingerprint",fingerprint).maybeSingle();
+        if(lookupErr||!existing)throw new Error("Dispatch identity lookup failed");
+        if(replayDisposition(existing.status,existing.provider_message_id)==="already_sent")return new Response(JSON.stringify({success:true,status:"sent",message_id:existing.id,provider_message_id:existing.provider_message_id,sent_at:existing.sent_at,deduplicated:true}),{headers:{...corsHeaders,"Content-Type":"application/json"}});
+        return new Response(JSON.stringify({error:"Existing dispatch requires reconciliation; no retry performed",message_id:existing.id}),{status:409,headers:{...corsHeaders,"Content-Type":"application/json"}});
+      }
+      throw qErr;
+    }
 
     if (!approved) {
       // Hard gate — return without contacting Resend.
@@ -173,9 +186,10 @@ Deno.serve(async (req) => {
       );
     }
 
-    await admin.from("prospect_messages").update({
+    const {error:receiptErr}=await admin.from("prospect_messages").update({
       status: "sent", provider_message_id: providerId, sent_at: now,
-    }).eq("id", queued.id);
+    }).eq("id", queued.id).eq("user_id",userId);
+    if(receiptErr)return new Response(JSON.stringify({error:"Provider accepted message but receipt storage failed; reconcile without retrying",message_id:queued.id}),{status:503,headers:{...corsHeaders,"Content-Type":"application/json"}});
 
     // Advance prospect to 'contacted' (don't downgrade later stages) + stamp timestamps.
     await admin.from("prospects").update({
@@ -185,7 +199,7 @@ Deno.serve(async (req) => {
       last_contacted_at: now,
       sent_at: now,
       updated_at: now,
-    }).eq("id", prospect_id);
+    }).eq("id", prospect_id).eq("user_id",userId).eq("stage",prospect.stage).eq("autopilot_state",prospect.autopilot_state);
 
     // Activity feed
     await admin.from("prospect_actions").insert({

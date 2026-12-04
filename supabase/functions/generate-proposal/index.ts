@@ -3,7 +3,7 @@
 // changes pricing without a human. Caller must be authenticated and own the prospect.
 import {
   adminClient,
-  checkRateLimit,
+  checkSalesRateLimit,
   errorResponse,
   handlePreflight,
   jsonResponse,
@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
   const auth = await requireUser(req);
   if (auth instanceof Response) return auth;
 
-  const rateLimited = await checkRateLimit(auth.id, "generate-proposal", 10, 60);
+  const rateLimited = await checkSalesRateLimit(auth.id, "generate-proposal", 10, 60);
   if (rateLimited) return rateLimited;
 
   const body = await safeJson<Input>(req);
