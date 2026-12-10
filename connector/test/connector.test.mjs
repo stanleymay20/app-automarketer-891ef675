@@ -8,8 +8,13 @@ import { database as directDatabase, USER, OTHER, APP, OTHER_APP } from './datab
 
 const config = { publicUrl: 'https://connector.example.com', appUrl: 'https://scrollmarketer.example.com',
   resource: 'https://connector.example.com/mcp', clientId: 'scrollmarketer-chatgpt',
-  redirects: ['https://chatgpt.com/test-callback'] };
-const params = verifier => ({ client_id: config.clientId, redirect_uri: config.redirects[0], resource: config.resource,
+  redirects: ['https://chatgpt.com/test-callback'],
+  clients: [
+    { id: 'scrollmarketer-chatgpt', redirects: ['https://chatgpt.com/test-callback'] },
+    { id: 'scrollmarketer-claude', redirects: ['https://claude.ai/api/mcp/auth_callback'] },
+  ] };
+const params = (verifier, clientId = config.clientId) => ({ client_id: clientId,
+  redirect_uri: config.clients.find(client => client.id === clientId).redirects[0], resource: config.resource,
   response_type: 'code', code_challenge_method: 'S256', code_challenge: challenge(verifier),
   state: opaque(), scope: 'marketing:read drafts:write' });
 
@@ -28,6 +33,20 @@ for (const mode of ['direct', 'bridge']) {
 test('authorization validation rejects callback substitution, missing PKCE/resource, and unsupported scopes', () => {
   const p = params(opaque());
   assert.equal(validateAuthorization(p, config).scopes.length, 2);
+  const claude = params(opaque(), 'scrollmarketer-claude');
+  assert.equal(validateAuthorization(claude, config).client_id, 'scrollmarketer-claude');
+  assert.throws(() => validateAuthorization({ ...claude, redirect_uri: config.redirects[0] }, config));
+  assert.throws(() => validateAuthorization({ ...p, client_id: 'scrollmarketer-claude' }, config));
+  const env = {
+    NODE_ENV: 'test', CONNECTOR_PUBLIC_URL: config.publicUrl, SCROLLMARKETER_APP_URL: config.appUrl,
+    CONNECTOR_CLIENT_ID: config.clientId, CONNECTOR_REDIRECT_URIS: config.redirects.join(','),
+    CONNECTOR_CLAUDE_CLIENT_ID: 'scrollmarketer-claude',
+    CONNECTOR_CLAUDE_REDIRECT_URI: 'https://claude.ai/api/mcp/auth_callback',
+    SUPABASE_URL: 'https://staging.example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-only',
+  };
+  assert.deepEqual(loadConfig(env).clients, config.clients);
+  assert.throws(() => loadConfig({ ...env, CONNECTOR_CLAUDE_REDIRECT_URI: 'https://evil.example/callback' }));
+  assert.throws(() => loadConfig({ ...env, CONNECTOR_CLAUDE_CLIENT_ID: config.clientId }));
   for (const bad of [{ redirect_uri: 'https://evil.example/callback' }, { resource: 'https://evil.example/mcp' },
     { code_challenge_method: 'plain' }, { scope: 'publish:write' }, { state: ['duplicate'] }]) {
     assert.throws(() => validateAuthorization({ ...p, ...bad }, config));
@@ -79,8 +98,8 @@ test('OAuth + MCP SDK end to end: consent, scopes, retries, rotation, replay and
   assert.equal((await post('/oauth/consent', { request: opaque(), approve: true })).status, 403);
   assert.equal((await post('/mcp', {}, { origin: 'https://evil.example' })).status, 403);
 
-  async function grant(scope = 'marketing:read drafts:write') {
-    const verifier = opaque(), p = { ...params(verifier), scope };
+  async function grant(scope = 'marketing:read drafts:write', clientId = config.clientId) {
+    const verifier = opaque(), p = { ...params(verifier, clientId), scope };
     const authorization = await fetchApi('/oauth/authorize?' + new URLSearchParams(p), { redirect: 'manual' });
     assert.equal(authorization.status, 303);
     const request = new URL(authorization.headers.get('location')).searchParams.get('request');
@@ -93,7 +112,7 @@ test('OAuth + MCP SDK end to end: consent, scopes, retries, rotation, replay and
     assert.equal(redirect.searchParams.get('iss'), config.publicUrl);
     assert.equal((await post('/oauth/consent', { request, approve: true }, appHeaders)).status, 410);
     const body = { grant_type: 'authorization_code', code: redirect.searchParams.get('code'),
-      client_id: config.clientId, redirect_uri: config.redirects[0], resource: config.resource, code_verifier: verifier };
+      client_id: clientId, redirect_uri: p.redirect_uri, resource: config.resource, code_verifier: verifier };
     assert.equal((await post('/oauth/token', { ...body, code_verifier: opaque() })).status, 400);
     assert.equal((await post('/oauth/token', { ...body, resource: 'https://evil.example' })).status, 400);
     const response = await post('/oauth/token', body); assert.equal(response.status, 200);
@@ -131,6 +150,18 @@ test('OAuth + MCP SDK end to end: consent, scopes, retries, rotation, replay and
     requestInit: { headers: { authorization: `Bearer ${readOnly.access_token}` } } }));
   assert.equal((await readClient.callTool({ name: 'create_content_draft', arguments: args })).isError, true);
 
+  // Claude has an independent OAuth client and a read-only grant on the same MCP server.
+  const claudeTokens = await grant('marketing:read', 'scrollmarketer-claude');
+  const claudeClient = new Client({ name: 'claude-compatibility-test', version: '1' });
+  t.after(() => claudeClient.close());
+  await claudeClient.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), {
+    requestInit: { headers: { authorization: `Bearer ${claudeTokens.access_token}` } } }));
+  assert.equal((await claudeClient.callTool({ name: 'list_offerings', arguments: {} }))
+    .structuredContent.result.records.length, 1);
+  assert.equal((await claudeClient.callTool({ name: 'create_content_draft', arguments: args })).isError, true);
+  assert.equal((await post('/oauth/token', { grant_type: 'refresh_token', client_id: config.clientId,
+    resource: config.resource, refresh_token: claudeTokens.refresh_token })).status, 400);
+
   const refreshBody = { grant_type: 'refresh_token', client_id: config.clientId, resource: config.resource, refresh_token: tokens.refresh_token };
   const rotated = await post('/oauth/token', refreshBody); assert.equal(rotated.status, 200);
   const newTokens = await rotated.json();
@@ -139,7 +170,7 @@ test('OAuth + MCP SDK end to end: consent, scopes, retries, rotation, replay and
   assert.equal((await post('/oauth/token', refreshBody)).status, 400);
   assert.equal((await post('/mcp', {}, { authorization: `Bearer ${newTokens.access_token}` })).status, 401);
   const connections = await (await fetchApi('/oauth/connections', { headers: appHeaders })).json();
-  const active = connections.connections.find(c => !c.revoked_at);
+  const active = connections.connections.find(c => c.client_id === config.clientId && !c.revoked_at);
   assert.ok(active);
   // A different signed-in user cannot revoke this owner's connection.
   await fetchApi('/oauth/connections/' + active.id, { method: 'DELETE', headers: { ...appHeaders, authorization: 'Bearer other-user-jwt' } });

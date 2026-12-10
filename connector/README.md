@@ -7,6 +7,51 @@ The confirmed app origin is `https://app-automarketer.lovable.app`. Its consent 
 `https://app-automarketer.lovable.app/chatgpt-connect` after this change is released.
 This app URL is not the separate connector service's `/mcp` endpoint.
 
+## ChatGPT and Claude — one server, separate OAuth clients
+
+The same HTTPS `/mcp` endpoint serves both assistants. The connector uses **distinct
+pre-registered public OAuth client IDs**, and each client's callback is exact-match
+allowlisted; code exchange, refresh, grants and revocation remain scoped to
+the client ID. This is not dynamic client registration (DCR) or Client ID
+Metadata Documents (CIMD). Use the **"Your own OAuth client"** option in Claude.
+No Claude account credentials or secrets are collected by Scroll Marketer.
+
+For a **staging-only** Claude client, set these additional environment variables
+in the Render MCP web service (keep the existing ChatGPT variables unchanged):
+
+```dotenv
+CONNECTOR_CLAUDE_CLIENT_ID=scrollmarketer-claude-staging
+CONNECTOR_CLAUDE_REDIRECT_URI=https://claude.ai/api/mcp/auth_callback
+```
+
+The Claude callback is deliberately pinned to the exact published Claude URL.
+Do not enable Claude authentication without BOTH variables, or reuse the ChatGPT
+client ID as the Claude client ID. The OAuth redirect is still protected by S256
+PKCE, state, a single-use authorization code and registered client ID.
+
+On Claude **web** (also accessible through a mobile browser), open
+Customize → Connectors → Add custom connector. Enter
+`https://scrollmarketer-connector-staging.onrender.com/mcp` in a staging test.
+Choose OAuth → **Your own OAuth client**, enter
+`scrollmarketer-claude-staging` and **leave client secret empty** (public PKCE
+client). Authorize only your own staging account, preferably
+`marketing:read` initially. A production URL is separate and must not be used
+until all tests and release gates pass. Claude Free/Pro/Max accounts support
+custom remote MCP; mobile connector setup may be limited/beta, so use claude.ai
+in Safari if controls aren't present in the app.
+
+ChatGPT and Claude connection does **not** make marketing autonomous. The only
+write tool creates an idempotent pending draft that requires owner approval.
+No sending, publishing, ad spending or autopilot tools are exposed.
+
+**Operational prerequisites:** the isolated staging Supabase database must
+answer authenticated queries; the bridge Edge Function and Render service must
+share a securely generated `CONNECTOR_BRIDGE_SECRET` stored **only** in their
+respective secret stores; the Render service must start and pass OAuth discovery
+and authenticated MCP tests. As of 2026-12-10, these runtime gates have **not
+passed**. No ChatGPT or Claude client connection is activated merely by adding
+the environment variable or committing the code.
+
 ## Tools
 
 | Tool | Scope | Existing data/action |

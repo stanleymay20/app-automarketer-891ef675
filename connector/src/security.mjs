@@ -39,16 +39,30 @@ export function loadConfig(env) {
     if (url.protocol !== 'https:' && !(local && url.hostname === 'localhost' && url.protocol === 'http:')) throw new Error('HTTPS required');
   }
   const redirects = env.CONNECTOR_REDIRECT_URIS.split(',').map(v => v.trim());
-  for (const value of redirects) {
+  // Claude's "Your own OAuth client" is separately registered to prevent
+  // a Claude authorization code or refresh token being exchanged as ChatGPT.
+  const clients = [{ id: env.CONNECTOR_CLIENT_ID, redirects }];
+  if (env.CONNECTOR_CLAUDE_CLIENT_ID || env.CONNECTOR_CLAUDE_REDIRECT_URI) {
+    if (!/^[A-Za-z0-9._~-]{3,128}$/.test(env.CONNECTOR_CLAUDE_CLIENT_ID || '') ||
+        env.CONNECTOR_CLAUDE_CLIENT_ID === env.CONNECTOR_CLIENT_ID ||
+        env.CONNECTOR_CLAUDE_REDIRECT_URI !== 'https://claude.ai/api/mcp/auth_callback') {
+      throw new Error('Invalid Claude OAuth client configuration');
+    }
+    clients.push({ id: env.CONNECTOR_CLAUDE_CLIENT_ID, redirects: [env.CONNECTOR_CLAUDE_REDIRECT_URI] });
+  }
+  for (const value of clients.flatMap(client => client.redirects)) {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new Error('Invalid redirect URI');
   }
   return { publicUrl: publicUrl.origin, appUrl: appUrl.origin, clientId: env.CONNECTOR_CLIENT_ID,
-    redirects, resource: `${publicUrl.origin}/mcp`, bridge };
+    redirects, clients, resource: `${publicUrl.origin}/mcp`, bridge };
 }
 
 export function validateAuthorization(query, config) {
-  if (query.client_id !== config.clientId || !config.redirects.includes(query.redirect_uri)) throw new Error('invalid_client');
+  const clients = config.clients || [{ id: config.clientId, redirects: config.redirects }];
+  if (!clients.some(client => client.id === query.client_id && client.redirects.includes(query.redirect_uri))) {
+    throw new Error('invalid_client');
+  }
   if (query.response_type !== 'code' || query.code_challenge_method !== 'S256' ||
     typeof query.code_challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(query.code_challenge)) throw new Error('invalid_request');
   if (query.resource !== config.resource) throw new Error('invalid_target');

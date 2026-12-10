@@ -8,7 +8,9 @@ import { createMcpServer } from './tools.mjs';
 export function createApp(config, store) {
   const app = express();
   app.disable('x-powered-by');
-  const origins = [config.appUrl, 'https://chatgpt.com', 'https://chat.openai.com'];
+  const clients = config.clients || [{ id: config.clientId, redirects: config.redirects }];
+  const clientFor = id => clients.find(client => client.id === id);
+  const origins = [config.appUrl, 'https://chatgpt.com', 'https://chat.openai.com', 'https://claude.ai'];
   app.use((req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
     const origin = req.get('origin');
@@ -83,7 +85,7 @@ export function createApp(config, store) {
   });
   app.post('/oauth/token', async (req, res) => {
     const body = req.body || {};
-    if (body.client_id !== config.clientId) return res.status(400).json({ error: 'invalid_client' });
+    if (!clientFor(body.client_id)) return res.status(400).json({ error: 'invalid_client' });
     if (body.resource !== config.resource && !(body.grant_type === 'refresh_token' && body.resource === undefined)) {
       return res.status(400).json({ error: 'invalid_target' });
     }
@@ -91,11 +93,11 @@ export function createApp(config, store) {
     let grant;
     if (body.grant_type === 'authorization_code') {
       if (!requestId.safeParse(body.code).success || typeof body.code_verifier !== 'string' ||
-        !/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier) || !config.redirects.includes(body.redirect_uri)) {
+        !/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier) || !clientFor(body.client_id).redirects.includes(body.redirect_uri)) {
         return res.status(400).json({ error: 'invalid_grant' });
       }
       grant = await store.exchange({ p_code_hash: hash(body.code), p_challenge: challenge(body.code_verifier),
-        p_client_id: config.clientId, p_redirect_uri: body.redirect_uri, p_resource: config.resource,
+        p_client_id: body.client_id, p_redirect_uri: body.redirect_uri, p_resource: config.resource,
         p_access_hash: hash(access), p_refresh_hash: hash(refresh) });
     } else if (body.grant_type === 'refresh_token') {
       if (!requestId.safeParse(body.refresh_token).success) return res.status(400).json({ error: 'invalid_grant' });
@@ -103,15 +105,15 @@ export function createApp(config, store) {
       let scopes = null;
       try { if (body.scope !== undefined) scopes = parseScopes(body.scope); }
       catch { return res.status(400).json({ error: 'invalid_scope' }); }
-      grant = await store.rotate({ p_refresh_hash: hash(body.refresh_token), p_client_id: config.clientId,
+      grant = await store.rotate({ p_refresh_hash: hash(body.refresh_token), p_client_id: body.client_id,
         p_resource: config.resource, p_access_hash: hash(access), p_new_refresh_hash: hash(refresh), p_scopes: scopes });
     } else return res.status(400).json({ error: 'unsupported_grant_type' });
     if (!grant) return res.status(400).json({ error: 'invalid_grant' });
     res.json({ access_token: access, token_type: 'Bearer', expires_in: 3600, refresh_token: refresh, scope: grant.scopes.join(' ') });
   });
   app.post('/oauth/revoke', async (req, res) => {
-    if (req.body?.client_id !== config.clientId) return res.status(400).json({ error: 'invalid_client' });
-    if (typeof req.body.token === 'string' && req.body.token.length < 256) await store.revokeToken(req.body.token, config.clientId);
+    if (!clientFor(req.body?.client_id)) return res.status(400).json({ error: 'invalid_client' });
+    if (typeof req.body.token === 'string' && req.body.token.length < 256) await store.revokeToken(req.body.token, req.body.client_id);
     res.sendStatus(200);
   });
   function unauthorized(res) {
@@ -121,7 +123,7 @@ export function createApp(config, store) {
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.get('authorization') || '')?.[1];
     if (!token) return unauthorized(res);
     const auth = await store.authenticate(token);
-    if (!auth || auth.client_id !== config.clientId || auth.resource !== config.resource) return unauthorized(res);
+    if (!auth || !clientFor(auth.client_id) || auth.resource !== config.resource) return unauthorized(res);
     req.connectorAuth = { ...auth, token };
     next();
   }, rateLimit({ windowMs: 60000, limit: 120, keyGenerator: req => req.connectorAuth.user_id,
