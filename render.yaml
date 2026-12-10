@@ -18,6 +18,12 @@ services:
         value: "10000"
       - key: CONNECTOR_CLIENT_ID
         value: scrollmarketer-chatgpt-staging
+      # Separate public OAuth client for Claude on the same MCP server. Not secret.
+      # loadConfig only accepts the exact claude.ai callback below.
+      - key: CONNECTOR_CLAUDE_CLIENT_ID
+        value: scrollmarketer-claude-staging
+      - key: CONNECTOR_CLAUDE_REDIRECT_URI
+        value: https://claude.ai/api/mcp/auth_callback
       - key: CONNECTOR_PUBLIC_URL
         sync: false
       - key: SCROLLMARKETER_APP_URL
