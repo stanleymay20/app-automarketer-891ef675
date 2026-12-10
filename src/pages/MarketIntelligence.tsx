@@ -28,6 +28,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
 
 function ScorePill({ label, value }: { label: string; value: number }) {
   const tone = value >= 75 ? "bg-success/15 text-success" : value >= 50 ? "bg-info/15 text-info" : "bg-muted text-muted-foreground";
@@ -365,9 +366,9 @@ export default function MarketIntelligence() {
                           </div>
                         )}
                         {c.source_url && (
-                          <a href={c.source_url} target="_blank" rel="noreferrer" className="text-[10px] text-primary flex items-center gap-1">
+                          <SafeExternalLink href={c.source_url} className="text-[10px] text-primary flex items-center gap-1">
                             Source <ExternalLink className="h-3 w-3" />
-                          </a>
+                          </SafeExternalLink>
                         )}
                       </Card>
                     );
@@ -399,9 +400,9 @@ export default function MarketIntelligence() {
                           </span>
                         )}
                         {o.url && (
-                          <a href={o.url} target="_blank" rel="noreferrer" className="ml-auto text-[10px] text-primary flex items-center gap-1">
+                          <SafeExternalLink href={o.url} className="ml-auto text-[10px] text-primary flex items-center gap-1">
                             Open <ExternalLink className="h-3 w-3" />
-                          </a>
+                          </SafeExternalLink>
                         )}
                       </div>
                       {o.recommendation && <p className="text-xs pt-1"><span className="font-medium">Action: </span>{o.recommendation}</p>}

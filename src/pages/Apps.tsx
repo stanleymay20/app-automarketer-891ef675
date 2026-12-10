@@ -12,6 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { safeWebsiteHref } from "@/lib/websiteUrl";
 
 const platformLabels: Record<string, string> = {
   x: "X (Twitter)",
@@ -134,9 +135,10 @@ export default function Apps() {
                         Create Post
                       </Button>
                     </Link>
-                    {app.website_url && (
+                    {safeWebsiteHref(app.website_url) && (
                       <Button variant="outline" size="icon" asChild>
-                        <a href={app.website_url} target="_blank" rel="noopener noreferrer">
+                        <a href={safeWebsiteHref(app.website_url)} target="_blank" rel="noopener noreferrer"
+                          aria-label={`Open ${app.name} website`}>
                           <ExternalLink className="h-4 w-4" />
                         </a>
                       </Button>

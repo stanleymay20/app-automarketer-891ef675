@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useUserSettings } from "@/hooks/useUserSettings";
+import { openExternalUrl, safeExternalUrl } from "@/lib/safeUrl";
 
 export function usePublishNow() {
   const queryClient = useQueryClient();
@@ -40,11 +41,12 @@ export function usePublishNow() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["content"] });
       if (settings?.notification_post_published !== false) {
-        const url = data.post_url || data.tweet_url;
+        // Platform responses are untrusted: only a safe http(s) post URL becomes an action.
+        const url = safeExternalUrl(data.post_url || data.tweet_url);
         toast.success("Published successfully!", {
           description: url ? "View your live post" : undefined,
           action: url
-            ? { label: "View", onClick: () => window.open(url, "_blank") }
+            ? { label: "View", onClick: () => openExternalUrl(url) }
             : undefined,
         });
       }

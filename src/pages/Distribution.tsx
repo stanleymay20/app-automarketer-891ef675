@@ -15,6 +15,7 @@ import {
   type TargetType, type DistTarget, type DistAction,
 } from "@/hooks/useDistribution";
 import { useApps } from "@/hooks/useApps";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
 
 const TYPE_META: Record<TargetType, { label: string; icon: any; blurb: string; genAction: DistAction; genLabel: string }> = {
   channel:    { label: "Channels",    icon: Radio,        blurb: "Where your audience already scrolls.",                 genAction: "generate_channel_campaign",    genLabel: "Channel campaign" },
@@ -71,9 +72,9 @@ function TargetCard({ t, onOpen }: { t: DistTarget; onOpen: (t: DistTarget) => v
           {t.conversions_count > 0 && <span>· {t.conversions_count} conv</span>}
           {t.revenue_attributed > 0 && <span>· ${Number(t.revenue_attributed).toFixed(0)}</span>}
           {t.url && (
-            <a href={t.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-primary hover:underline">
+            <SafeExternalLink href={t.url} className="ml-auto inline-flex items-center gap-1 text-primary hover:underline">
               Visit <ExternalLink className="h-3 w-3" />
-            </a>
+            </SafeExternalLink>
           )}
         </div>
         <div className="flex flex-wrap gap-2 pt-1">

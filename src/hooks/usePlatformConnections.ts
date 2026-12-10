@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
+import { safeExternalUrl } from "@/lib/safeUrl";
 
 export type Platform = "x" | "linkedin" | "instagram" | "facebook";
 
@@ -104,6 +105,11 @@ export function useConnectPlatform() {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Failed to start OAuth");
         if (!result.url) throw new Error("Provider did not return an authorization URL");
+        // Top-level navigation target: must be an absolute https URL (no javascript:, data:, etc.).
+        const authUrl = safeExternalUrl(result.url);
+        if (!authUrl || !authUrl.startsWith("https://")) {
+          throw new Error("Provider returned an invalid authorization URL");
+        }
 
         const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
         let isEmbedded = false;
@@ -123,17 +129,17 @@ export function useConnectPlatform() {
         // When embedded in an iframe (Lovable preview), X/LinkedIn block framing.
         // Always open OAuth in a brand-new top-level tab so the provider page renders.
         if (isEmbedded || isMobile) {
-          const newTab = window.open(result.url, "_blank");
+          const newTab = window.open(authUrl, "_blank");
           if (!newTab) {
             // Popup blocked: try to escape iframe; if cross-origin throws, navigate self.
             try {
               if (window.top && window.top !== window.self) {
-                window.top.location.href = result.url;
+                window.top.location.href = authUrl;
               } else {
-                window.location.href = result.url;
+                window.location.href = authUrl;
               }
             } catch {
-              window.location.href = result.url;
+              window.location.href = authUrl;
             }
             toast.message("Opening sign-in...", {
               description: "If nothing happens, allow popups for this site.",
@@ -142,9 +148,9 @@ export function useConnectPlatform() {
           return null;
         }
 
-        const authWindow = window.open(result.url, "_blank", "noopener,noreferrer");
+        const authWindow = window.open(authUrl, "_blank", "noopener,noreferrer");
         if (!authWindow) {
-          window.location.assign(result.url);
+          window.location.assign(authUrl);
         }
         return null;
       }

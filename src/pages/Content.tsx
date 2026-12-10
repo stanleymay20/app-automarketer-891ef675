@@ -18,6 +18,7 @@ import { Plus, Check, Clock, Edit2, Trash2, FileText, Loader2, Sparkles, AlertTr
 import { format } from "date-fns";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
 
 const statusColors: Record<string, string> = {
   approved: "bg-success/10 text-success border-success/20",
@@ -227,15 +228,13 @@ export default function Content() {
                         </Badge>
                       )}
                       {externalUrl && item.status === "published" && (
-                        <a
+                        <SafeExternalLink
                           href={externalUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                         >
                           <ExternalLink className="h-3 w-3" />
                           View on {platformLabels[item.platform] || item.platform}
-                        </a>
+                        </SafeExternalLink>
                       )}
                       {item.status === "published" && (
                         <button

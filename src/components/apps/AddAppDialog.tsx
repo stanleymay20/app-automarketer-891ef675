@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { optionalWebsiteUrlSchema } from "@/lib/websiteUrl";
 import {
   Dialog,
   DialogContent,
@@ -62,11 +63,14 @@ const appSchema = z.object({
   goal_type: z.string().optional(),
   primary_goal: z.enum(["growth", "installs", "signups", "engagement", "awareness"]).optional(),
   brand_tone: z.enum(["professional", "friendly", "bold", "casual", "faith-aligned", "technical"]).optional(),
-  website_url: z.string().url("Please enter a valid URL").optional().or(z.literal("")),
+  website_url: optionalWebsiteUrlSchema,
   platforms: z.array(z.string()).default([]),
 });
 
-type AppFormValues = z.infer<typeof appSchema>;
+// zod 4 + @hookform/resolvers 5 distinguish form input (platforms optional before
+// the default applies) from the parsed output delivered to onSubmit.
+type AppFormInput = z.input<typeof appSchema>;
+type AppFormValues = z.output<typeof appSchema>;
 
 const platformOptions = [
   { id: "x", label: "X (Twitter)" },
@@ -93,7 +97,7 @@ export function AddAppDialog({ trigger }: AddAppDialogProps) {
   const [open, setOpen] = useState(false);
   const createApp = useCreateApp();
 
-  const form = useForm<AppFormValues>({
+  const form = useForm<AppFormInput, unknown, AppFormValues>({
     resolver: zodResolver(appSchema),
     defaultValues: {
       name: "",

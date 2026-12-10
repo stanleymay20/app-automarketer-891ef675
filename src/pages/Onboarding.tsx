@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { normalizeWebsiteUrl, WEBSITE_URL_ERROR } from "@/lib/websiteUrl";
 import { ArrowRight, ArrowLeft, Rocket, Sparkles, Check, Wand2, Loader2 } from "lucide-react";
 import logo from "@/assets/logo.png";
 
@@ -81,11 +82,17 @@ export default function Onboarding() {
       toast({ title: "Add a URL first", description: "Paste your website or app URL." });
       return;
     }
+    // Validate before anything is sent for analysis.
+    const checked = normalizeWebsiteUrl(websiteUrl);
+    if (!checked.ok) {
+      toast({ title: "Invalid website URL", description: WEBSITE_URL_ERROR, variant: "destructive" });
+      return;
+    }
     setIsAnalyzing(true);
     setAnalyzed(null);
     try {
       const { data, error } = await supabase.functions.invoke("analyze-website", {
-        body: { url: websiteUrl.trim() },
+        body: { url: checked.url },
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
@@ -113,6 +120,17 @@ export default function Onboarding() {
   const handleComplete = async () => {
     if (!user) return;
 
+    // Validate before persisting; an empty URL is optional.
+    let safeWebsiteUrl: string | null = null;
+    if (websiteUrl.trim()) {
+      const checked = normalizeWebsiteUrl(websiteUrl);
+      if (!checked.ok) {
+        toast({ title: "Invalid website URL", description: WEBSITE_URL_ERROR, variant: "destructive" });
+        return;
+      }
+      safeWebsiteUrl = checked.url;
+    }
+
     setIsSubmitting(true);
     try {
       // Create the app
@@ -123,7 +141,7 @@ export default function Onboarding() {
         target_audience: targetAudience,
         primary_goal: primaryGoal,
         brand_tone: brandTone,
-        website_url: websiteUrl || null,
+        website_url: safeWebsiteUrl,
         platforms: selectedPlatforms,
       });
 

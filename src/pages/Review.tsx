@@ -24,6 +24,7 @@ import {
 } from "@/hooks/useReviewQueue";
 import { useRunProspectPipeline } from "@/hooks/useRunProspectPipeline";
 import { useApps } from "@/hooks/useApps";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
 
 const segmentClass: Record<string, string> = {
   hot: "bg-destructive/10 text-destructive border-destructive/20",
@@ -235,10 +236,10 @@ export default function Review() {
                           </a>
                         )}
                         {p.linkedin_url && (
-                          <a className="inline-flex items-center gap-1 text-info hover:underline"
-                             href={p.linkedin_url} target="_blank" rel="noreferrer">
+                          <SafeExternalLink className="inline-flex items-center gap-1 text-info hover:underline"
+                             href={p.linkedin_url}>
                             <Linkedin className="h-3.5 w-3.5" />LinkedIn
-                          </a>
+                          </SafeExternalLink>
                         )}
                       </div>
                     )}

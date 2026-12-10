@@ -19,6 +19,7 @@ import {
 } from "@/hooks/useMeetings";
 import { useProspects } from "@/hooks/useProspects";
 import { useApps } from "@/hooks/useApps";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
 
 const STATUS_TONE: Record<string, string> = {
   scheduled: "bg-info/10 text-info border-info/20",
@@ -153,10 +154,10 @@ export default function Meetings() {
                   )}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     {m.meeting_url && (
-                      <a className="inline-flex items-center gap-1 text-sm text-info hover:underline"
-                         href={m.meeting_url} target="_blank" rel="noreferrer">
+                      <SafeExternalLink className="inline-flex items-center gap-1 text-sm text-info hover:underline"
+                         href={m.meeting_url}>
                         <ExternalLink className="h-3.5 w-3.5" />Join
-                      </a>
+                      </SafeExternalLink>
                     )}
                     <Button size="sm" variant="outline" onClick={() => { setNotesFor(m); setNoteText(m.notes ?? ""); }}>
                       <MessageSquare className="mr-2 h-4 w-4" /> Notes
