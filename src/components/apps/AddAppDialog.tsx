@@ -66,7 +66,10 @@ const appSchema = z.object({
   platforms: z.array(z.string()).default([]),
 });
 
-type AppFormValues = z.infer<typeof appSchema>;
+// zod 4 + @hookform/resolvers 5 distinguish form input (platforms optional before
+// the default applies) from the parsed output delivered to onSubmit.
+type AppFormInput = z.input<typeof appSchema>;
+type AppFormValues = z.output<typeof appSchema>;
 
 const platformOptions = [
   { id: "x", label: "X (Twitter)" },
@@ -93,7 +96,7 @@ export function AddAppDialog({ trigger }: AddAppDialogProps) {
   const [open, setOpen] = useState(false);
   const createApp = useCreateApp();
 
-  const form = useForm<AppFormValues>({
+  const form = useForm<AppFormInput, unknown, AppFormValues>({
     resolver: zodResolver(appSchema),
     defaultValues: {
       name: "",
