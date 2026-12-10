@@ -67,7 +67,7 @@ export function validateAuthorization(query, config) {
     typeof query.code_challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(query.code_challenge)) throw new Error('invalid_request');
   if (query.resource !== config.resource) throw new Error('invalid_target');
   if (typeof query.state !== 'string' || query.state.length < 8 || query.state.length > 2048) throw new Error('invalid_request');
-  return { client_id: config.clientId, redirect_uri: query.redirect_uri, resource: config.resource,
+  return { client_id: query.client_id, redirect_uri: query.redirect_uri, resource: config.resource,
     code_challenge: query.code_challenge, state: query.state, scopes: parseScopes(query.scope) };
 }
 
