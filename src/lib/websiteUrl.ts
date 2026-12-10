@@ -11,15 +11,10 @@
  * value we send and store is always an absolute https URL.
  */
 import { z } from "zod";
+import { FORBIDDEN_URL_CHARS, parseHttpUrl } from "./safeUrl";
 
 export const WEBSITE_URL_ERROR = "Enter a valid website URL starting with http:// or https://";
 
-const MAX_LENGTH = 2048;
-const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
-// Any whitespace or C0/C1 control character. The WHATWG URL parser silently
-// strips tabs/newlines ("java\tscript:"), so they are refused before parsing.
-// eslint-disable-next-line no-control-regex
-const FORBIDDEN_CHARS = /[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff]/;
 const HAS_AUTHORITY_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 // "scheme:" not followed by a port number, e.g. javascript:, data:, mailto:.
 const OPAQUE_SCHEME = /^[a-z][a-z0-9+.-]*:(?!\d)/i;
@@ -30,7 +25,7 @@ export function normalizeWebsiteUrl(input: unknown): WebsiteUrlResult {
   const fail = { ok: false as const, error: WEBSITE_URL_ERROR };
   if (typeof input !== "string") return fail;
   const value = input.trim();
-  if (!value || value.length > MAX_LENGTH || FORBIDDEN_CHARS.test(value)) return fail;
+  if (!value || FORBIDDEN_URL_CHARS.test(value)) return fail;
   // Relative, protocol-relative and backslash-prefixed inputs.
   if (value.startsWith("/") || value.startsWith("\\")) return fail;
 
@@ -40,14 +35,9 @@ export function normalizeWebsiteUrl(input: unknown): WebsiteUrlResult {
     candidate = `https://${value}`;
   }
 
-  let url: URL;
-  try {
-    url = new URL(candidate);
-  } catch {
-    return fail;
-  }
-  if (!ALLOWED_PROTOCOLS.has(url.protocol)) return fail;
-  if (url.username || url.password) return fail;
+  // Same absolute http(s) / no-credentials rules as every external link.
+  const url = parseHttpUrl(candidate);
+  if (!url) return fail;
   // Require a public-looking host name: at least one dot, no empty labels.
   const host = url.hostname;
   if (!host || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {

@@ -17,6 +17,8 @@ import {
 import { useApps } from "@/hooks/useApps";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
+import { safeExternalUrl, openExternalUrl } from "@/lib/safeUrl";
 
 function fitColor(score: number) {
   if (score >= 75) return "bg-success/15 text-success border-success/30";
@@ -89,7 +91,8 @@ export default function Funding() {
     const items = getItems(app);
     const text = `${app.generated_pitch}\n\n---\n\n${items.map((q) => `Q: ${q.question}\n\n${q.answer}`).join("\n\n---\n\n")}`;
     try { await navigator.clipboard.writeText(text); } catch {}
-    if (grant?.url) window.open(grant.url, "_blank", "noopener,noreferrer");
+    // Only a safe absolute http(s) source URL is opened; unsafe stored values are skipped.
+    if (grant?.url) openExternalUrl(grant.url);
     updateApp.mutate({ id: app.id, updates: { status: "submitted", submitted_at: new Date().toISOString() } });
     if (grant?.id) updateGrant.mutate({ id: grant.id, updates: { status: "applied" } });
     toast({ title: "Application copied", description: "Paste it into the grant portal that just opened." });
@@ -234,9 +237,11 @@ export default function Funding() {
                           </>
                         );
                       })()}
-                      <Button size="sm" variant="ghost" asChild>
-                        <a href={g.url} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-1.5 h-3.5 w-3.5" />Source</a>
-                      </Button>
+                      {safeExternalUrl(g.url) && (
+                        <Button size="sm" variant="ghost" asChild>
+                          <SafeExternalLink href={g.url}><ExternalLink className="mr-1.5 h-3.5 w-3.5" />Source</SafeExternalLink>
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => updateGrant.mutate({ id: g.id, updates: { status: "dismissed" } })}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>

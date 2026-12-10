@@ -24,6 +24,7 @@ import {
   useSaveBookProfile,
   type PromotionAssignment,
 } from "@/hooks/useBookMarketing";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 
@@ -360,7 +361,7 @@ export default function BookMarketing() {
                       <div className="flex items-center justify-between gap-2"><div className="font-medium">{p.name}</div><Badge variant="outline">{p.status}</Badge></div>
                       {p.organization && <div className="text-xs text-muted-foreground">{p.organization}</div>}
                       <div className="mt-2 flex items-center gap-3 text-xs">
-                        {p.profile_url && <a className="inline-flex items-center gap-1 text-primary hover:underline" href={p.profile_url} target="_blank" rel="noreferrer">Profile <ExternalLink className="h-3 w-3" /></a>}
+                        {p.profile_url && <SafeExternalLink className="inline-flex items-center gap-1 text-primary hover:underline" href={p.profile_url}>Profile <ExternalLink className="h-3 w-3" /></SafeExternalLink>}
                         {p.fee != null && <span>{p.fee_currency} {Number(p.fee).toFixed(2)}</span>}
                       </div>
                     </div>
@@ -449,7 +450,7 @@ export default function BookMarketing() {
                     <span>Conversion {t.conversion_potential}</span>
                     <span>Reach {t.reach_potential}</span>
                   </div>
-                  {t.url && <a href={t.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline">Inspect target <ExternalLink className="h-3 w-3" /></a>}
+                  {t.url && <SafeExternalLink href={t.url} className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline">Inspect target <ExternalLink className="h-3 w-3" /></SafeExternalLink>}
                 </div>
               ))}
             </CardContent>

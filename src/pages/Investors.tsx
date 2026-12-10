@@ -8,6 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useApps } from "@/hooks/useApps";
 import { useDiscoverProspects, useProspects, type Prospect } from "@/hooks/useProspects";
 import { ArrowRight, ExternalLink, Search, ShieldCheck, TrendingUp } from "lucide-react";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
+import { safeExternalUrl } from "@/lib/safeUrl";
 
 const ACTIVE_STAGES = new Set(["new", "saved", "qualified", "contacted", "responded", "meeting", "proposal"]);
 
@@ -130,7 +132,7 @@ export default function Investors() {
                           {(p.contact_name || p.contact_role) && <p className="mt-2 text-xs text-muted-foreground">{[p.contact_name, p.contact_role].filter(Boolean).join(" · ")}</p>}
                         </div>
                         <div className="flex shrink-0 gap-2">
-                          {p.url && <Button size="sm" variant="outline" asChild><a href={p.url} target="_blank" rel="noreferrer">Source <ExternalLink className="ml-1 h-3.5 w-3.5" /></a></Button>}
+                          {safeExternalUrl(p.url) && <Button size="sm" variant="outline" asChild><SafeExternalLink href={p.url}>Source <ExternalLink className="ml-1 h-3.5 w-3.5" /></SafeExternalLink></Button>}
                           <Button size="sm" asChild><Link to="/prospects">Review <ArrowRight className="ml-1 h-3.5 w-3.5" /></Link></Button>
                         </div>
                       </div>

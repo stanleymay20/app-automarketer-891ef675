@@ -27,6 +27,8 @@ import { useApps } from "@/hooks/useApps";
 import { useICPs } from "@/hooks/useAudience";
 import { useSendOutreach, useEnrollSequence } from "@/hooks/useSequences";
 import { useToast } from "@/hooks/use-toast";
+import { SafeExternalLink } from "@/components/SafeExternalLink";
+import { openExternalUrl } from "@/lib/safeUrl";
 
 const CATEGORY_META: Record<ProspectCategory, { label: string; icon: any; blurb: string }> = {
   customer:  { label: "Customers",   icon: Building2, blurb: "Organizations that match your ICP." },
@@ -108,9 +110,9 @@ function ProspectCard({ p, onOpen, icpLabel }: { p: Prospect; onOpen: (p: Prospe
             </Badge>
           )}
           {p.url && (
-            <a href={p.url} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs text-primary hover:underline">
+            <SafeExternalLink href={p.url} className="ml-auto inline-flex items-center gap-1 text-xs text-primary hover:underline">
               Visit <ExternalLink className="h-3 w-3" />
-            </a>
+            </SafeExternalLink>
           )}
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
@@ -228,7 +230,7 @@ function OutreachDialog({ prospect, onClose }: { prospect: Prospect | null; onCl
   const openLinkedIn = () => {
     const url = prospect.contact_linkedin || prospect.url;
     if (!url) return toast({ title: "No LinkedIn or URL on file" });
-    window.open(url, "_blank", "noopener,noreferrer");
+    if (!openExternalUrl(url)) toast({ title: "Link not opened", description: "The stored URL is not a valid http(s) address." });
   };
 
   const mailtoFallback = () => {
