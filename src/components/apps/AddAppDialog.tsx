@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { optionalWebsiteUrlSchema } from "@/lib/websiteUrl";
 import {
   Dialog,
   DialogContent,
@@ -62,7 +63,7 @@ const appSchema = z.object({
   goal_type: z.string().optional(),
   primary_goal: z.enum(["growth", "installs", "signups", "engagement", "awareness"]).optional(),
   brand_tone: z.enum(["professional", "friendly", "bold", "casual", "faith-aligned", "technical"]).optional(),
-  website_url: z.string().url("Please enter a valid URL").optional().or(z.literal("")),
+  website_url: optionalWebsiteUrlSchema,
   platforms: z.array(z.string()).default([]),
 });
 
